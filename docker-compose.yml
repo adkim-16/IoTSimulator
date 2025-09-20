@@ -1,0 +1,34 @@
+version: "3.9"
+
+services:
+  mqtt-broker:
+    build:
+      context: ./mqtt-broker
+    container_name: mqtt-broker
+    ports:
+      - "1883:1883"
+    volumes:
+      - mosquitto_data:/mosquitto/data
+    networks:
+      - iot-net
+
+  simulator:
+    build:
+      context: ./iot_simulation
+    container_name: iot-simulation
+    depends_on:
+      - mqtt-broker
+    environment:
+      - MQTT_HOST=${MQTT_HOST}
+      - MQTT_PORT=${MQTT_PORT}
+      - NUM_DEVICES=${NUM_DEVICES}
+    networks:
+      - iot-net
+    command: mix run --no-halt
+
+volumes:
+  mosquitto_data:
+
+networks:
+  iot-net:
+    driver: bridge
