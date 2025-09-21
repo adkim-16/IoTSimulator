@@ -21,7 +21,8 @@ defmodule IotSimulator.MixProject do
   defp deps do
     [
       {:tortoise, "~> 0.10"},
-      {:jason, "~> 1.4"}
+      {:jason, "~> 1.4"},
+      {:dotenvy, "~> 0.8.0", only: [:dev]}
     ]
   end
 end

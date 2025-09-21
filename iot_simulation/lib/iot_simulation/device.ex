@@ -12,7 +12,7 @@ defmodule IotSimulator.Device do
   @max_interval 30_000
 
   @doc """
-    Starts the device process with the given ID
+    Starts the GenServer with the given ID
   """
   def start_link(id) do
     GenServer.start_link(__MODULE__, id, name: via_tuple(id))
@@ -41,7 +41,7 @@ defmodule IotSimulator.Device do
   end
 
   @doc """
-    Handles the :send_data message by publishing random data to the MQTT topic
+    Handles the :send_data message by publishing data to the MQTT topic
     Reschedules the next send after publishing
   """
   @impl true
@@ -49,9 +49,11 @@ defmodule IotSimulator.Device do
     value = :rand.uniform(100)
     payload = Jason.encode!(%{id: state.id, value: value})
 
+    ## Publish the data to the MQTT topic
     IotSimulator.MQTT.publish(@mqtt_topic, payload)
     Logger.info("[Device #{state.id}] Sent: #{payload}")
 
+    ## Reschedule the next data send
     schedule_send()
     {:noreply, state}
   end

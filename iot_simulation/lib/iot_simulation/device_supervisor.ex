@@ -18,6 +18,7 @@ defmodule IotSimulator.DeviceSupervisor do
   """
   @impl true
   def init(num_devices) do
+    ## Create a GenServer for each device
     children =
       for id <- 1..num_devices do
         %{
