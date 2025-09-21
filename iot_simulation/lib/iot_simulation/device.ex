@@ -27,7 +27,7 @@ defmodule IotSimulator.Device do
     {:ok, %{id: id}}
   end
 
-  @doc"""
+  @doc """
     Returns a tuple for registering the device process via the Registry
   """
   defp via_tuple(id), do: {:via, Registry, {IotSimulator.DeviceRegistry, id}}

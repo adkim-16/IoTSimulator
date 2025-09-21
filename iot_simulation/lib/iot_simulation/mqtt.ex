@@ -1,4 +1,9 @@
 defmodule IotSimulator.MQTT do
+  @moduledoc """
+    MQTT Publisher module using Tortoise library
+    Connects to the MQTT broker and publishes messages to specified topics
+  """
+
   use GenServer
 
   @client_id "iot_simulator_publisher"
@@ -40,6 +45,9 @@ defmodule IotSimulator.MQTT do
     System.get_env("MQTT_HOST") || "mqtt-broker"
   end
 
+  @doc """
+    Retrieves the MQTT broker port
+  """
   defp mqtt_port do
     System.get_env("MQTT_PORT")
     |> case do

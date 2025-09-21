@@ -1,12 +1,16 @@
 defmodule IotSimulator.MQTTSubscriberHandler do
   @moduledoc """
-    Implements the Tortoise.Handler behaviour for handling MQTT messages.
-    Receives and logs messages from the MQTT broker.
+    Implements the Tortoise.Handler behaviour for handling MQTT messages
+    Receives and logs messages from the MQTT broker
   """
 
+  ## Overrides for Tortoise.Handler behaviour for better logging and message handling
   @behaviour Tortoise.Handler
   require Logger
 
+  @doc """
+    Called when the handler starts
+  """
   @impl true
   def init(opts) do
     Logger.info("[MQTT Subscriber Handler] Initialized with opts: #{inspect(opts)}")
@@ -39,7 +43,7 @@ defmodule IotSimulator.MQTTSubscriberHandler do
     {:ok, state}
   end
 
-  @doc"""
+  @doc """
     Called when a subscription is acknowledged by the broker
   """
   @impl true

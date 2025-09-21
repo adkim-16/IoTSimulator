@@ -1,4 +1,9 @@
 defmodule IotSimulator.Subscriber do
+  @moduledoc """
+    MQTT Subscriber module using Tortoise library
+    Connects to the MQTT broker and subscribes to the topic for receiving messages and logging
+  """
+
   use GenServer
 
   @client_id "iot_simulator_subscriber"
