@@ -1,10 +1,21 @@
 defmodule IotSimulator.DeviceSupervisor do
+  @moduledoc """
+    Supervises all IoT device processes
+    Starts a configured number of device workers
+  """
+
   use Supervisor
 
+  @doc """
+    Starts the DeviceSupervisor with the specified number of devices
+  """
   def start_link(num_devices) when is_integer(num_devices) do
     Supervisor.start_link(__MODULE__, num_devices, name: __MODULE__)
   end
 
+  @doc """
+    Initializes the supervisor with child device processes
+  """
   @impl true
   def init(num_devices) do
     children =
