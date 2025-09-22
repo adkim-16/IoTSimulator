@@ -5,7 +5,6 @@ FROM eclipse-mosquitto:2.0
 COPY mosquitto.conf /mosquitto.conf
 COPY passwords /passwords
 COPY acl /acl
-COPY data /data/
 
 EXPOSE 1883
 
