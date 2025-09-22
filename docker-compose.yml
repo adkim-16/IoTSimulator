@@ -1,6 +1,7 @@
 version: "3.9"
 
 services:
+  # MQTT Broker
   mqtt-broker:
     build:
       context: ./mqtt-broker
@@ -10,8 +11,9 @@ services:
     volumes:
       - mosquitto_data:/mosquitto/data
     networks:
-      - iot-net
+      - mqtt-net
 
+  # IoT Simulation
   simulator:
     build:
       context: ./iot_simulation
@@ -19,16 +21,55 @@ services:
     depends_on:
       - mqtt-broker
     environment:
-      - MQTT_HOST=${MQTT_HOST}
-      - MQTT_PORT=${MQTT_PORT}
-      - NUM_DEVICES=${NUM_DEVICES}
+      - MQTT_HOST=mqtt-broker
+      - MQTT_PORT=1883
     networks:
-      - iot-net
+      - mqtt-net
+      - app-net
+    ports:
+      - "4002:4000"
     command: mix run --no-halt
+
+  # PostgreSQL Database
+  postgres:
+    image: postgres:14
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: my_app_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - app-net
+
+  # Phoenix Application
+  phoenix-app:
+    build:
+      context: ./app
+    container_name: phoenix-unified-app
+    depends_on:
+      - postgres
+      - mqtt-broker
+    environment:
+      DATABASE_URL: ecto://postgres:postgres@postgres:5432/my_app_dev
+      SECRET_KEY_BASE: dev-secret-unified-app
+      PORT: 4000
+      MQTT_HOST: mqtt-broker
+      MQTT_PORT: 1883
+    ports:
+      - "4000:4000"
+    networks:
+      - app-net
+      - mqtt-net
 
 volumes:
   mosquitto_data:
+  pgdata:
 
 networks:
-  iot-net:
+  mqtt-net:
+    driver: bridge
+  app-net:
     driver: bridge

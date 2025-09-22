@@ -27,9 +27,10 @@ defmodule IotSimulator.Application do
 
     children = [
       {Registry, keys: :unique, name: IotSimulator.DeviceRegistry},
-      {IotSimulator.DeviceSupervisor, num_devices},
+      IotSimulator.DeviceManager,
       IotSimulator.MQTT,
-      IotSimulator.Subscriber
+      IotSimulator.Subscriber,
+      IotSimulator.ControlSubscriber
     ]
 
     opts = [strategy: :one_for_one, name: IotSimulator.Supervisor]
@@ -38,12 +39,9 @@ defmodule IotSimulator.Application do
 
   @doc """
     Retrieves the number of devices to simulate
+    Now controlled via MQTT, so start with 0
   """
   defp get_num_devices do
-    System.get_env("NUM_DEVICES")
-    |> case do
-      nil -> 0
-      str -> String.to_integer(str)
-    end
+    0  # Start with 0 devices, let MQTT control the count
   end
 end
