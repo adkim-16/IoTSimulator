@@ -36,12 +36,15 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
-  def handle_event("test_click", _params, socket) do
-    # SIMPLE TEST: Just a basic click test
-    {:noreply, assign(socket,
-      message: "SIMPLE TEST CLICK WORKED!",
-      loading: false
-    )}
+  def handle_event("reset_device_count", _params, socket) do
+    socket = assign(socket, loading: true, message: "Sending reset_device_count...")
+
+    case AppBackend.MQTTPublisher.set_device_count(0) do
+      {:ok, :published} ->
+        {:noreply, assign(socket, new_device_count: 0, message: "Reset command sent. Waiting for simulator...")}
+      {:error, reason} ->
+        {:noreply, assign(socket, loading: false, message: "Failed to publish reset: #{inspect(reason)}")}
+    end
   end
 
   @impl true
@@ -64,11 +67,18 @@ defmodule AppWeb.DeviceControlLive do
 
   @impl true
   def handle_info({:device_count_updated, count}, socket) do
+    message =
+      if count == 0 do
+        "Simulation stopped"
+      else
+        "Device count updated to #{count}"
+      end
+
     {:noreply, assign(socket,
       device_count: count,
       new_device_count: count,
       loading: false,
-      message: "Device count updated to #{count}"
+      message: message
     )}
   end
 
@@ -129,9 +139,9 @@ defmodule AppWeb.DeviceControlLive do
                  style="width: 80px;" />
         </form>
         <button phx-click="set_device_count" phx-value-count={@new_device_count} disabled={@loading}>
-          <%= if @loading, do: "Updating...", else: "Update" %>
+          <%= if @loading, do: "Starting Simulation...", else: "Start Simulation" %>
         </button>
-        <button phx-click="test_click">Test Click</button>
+        <button phx-click="reset_device_count">Stop Simulation</button>
       </div>
 
       <div style="margin: 12px 0;">
@@ -139,8 +149,7 @@ defmodule AppWeb.DeviceControlLive do
       </div>
 
       <div>
-        <strong>Status</strong>
-        <div style="background:#f7f7f7; padding:8px; border:1px solid #ddd; max-height:280px; overflow:auto;">
+        <div style="background:#f7f7f7; padding:8px; border:1px solid #ddd; min-height:280px; overflow:auto;">
           <ul style="list-style:none; margin:0; padding:0;">
             <%= for entry <- @device_status do %>
               <li style="padding:4px 0; border-bottom:1px solid #eee;">

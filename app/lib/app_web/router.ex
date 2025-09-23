@@ -17,8 +17,7 @@ defmodule AppWeb.Router do
   scope "/", AppWeb do
     pipe_through :browser
 
-    get "/", PageController, :home
-    live "/devices", DeviceControlLive, :index
+    live "/", DeviceControlLive, :index
   end
 
   scope "/api", AppWeb do
