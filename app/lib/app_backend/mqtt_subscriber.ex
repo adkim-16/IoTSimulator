@@ -8,6 +8,7 @@ defmodule AppBackend.MQTTSubscriber do
 
   @client_id "backend_status_subscriber"
   @status_topic "iot/status/device_count"
+  @telemetry_topic "iot/devices"
 
   def start_link(_opts) do
     GenServer.start_link(__MODULE__, %{}, name: __MODULE__)
@@ -20,10 +21,13 @@ defmodule AppBackend.MQTTSubscriber do
         client_id: @client_id,
         server: {Tortoise.Transport.Tcp, host: mqtt_host(), port: mqtt_port()},
         handler: {AppBackend.MQTTSubscriberHandler, []},
-        subscriptions: [{@status_topic, 1}]
+        subscriptions: [
+          {@status_topic, 1},
+          {@telemetry_topic, 0}
+        ]
       )
 
-    Logger.info("MQTT Subscriber started, listening to #{@status_topic}")
+    Logger.info("MQTT Subscriber started, listening to #{@status_topic} and #{@telemetry_topic}")
     {:ok, %{}}
   end
 

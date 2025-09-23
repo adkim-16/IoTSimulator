@@ -41,6 +41,9 @@ defmodule AppBackend.MQTTPublisher do
       :ok ->
         Logger.info("Published device count command: #{count}")
         {:ok, :published}
+      {:ok, _ref} ->
+        Logger.info("Published device count command: #{count}")
+        {:ok, :published}
       {:error, reason} ->
         Logger.error("Failed to publish device count: #{inspect(reason)}")
         {:error, reason}
@@ -58,6 +61,9 @@ defmodule AppBackend.MQTTPublisher do
 
     case Tortoise.publish(@client_id, @control_topic, payload, qos: 1) do
       :ok ->
+        Logger.info("Published get device count command")
+        {:ok, :published}
+      {:ok, _ref} ->
         Logger.info("Published get device count command")
         {:ok, :published}
       {:error, reason} ->

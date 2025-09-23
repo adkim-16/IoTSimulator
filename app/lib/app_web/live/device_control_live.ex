@@ -55,16 +55,7 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
-  def handle_event("refresh_status", _params, socket) do
-    socket = assign(socket, loading: true, message: "Requesting current count...")
-
-    case AppBackend.MQTTPublisher.get_device_count() do
-      {:ok, :published} ->
-        {:noreply, assign(socket, message: "Request sent. Waiting for simulator...")}
-      {:error, reason} ->
-        {:noreply, assign(socket, loading: false, message: "Failed to request: #{inspect(reason)}")}
-    end
-  end
+  # refresh_status removed; we stream live telemetry so a manual refresh isn't needed
 
   @impl true
   def handle_event("clear_message", _params, socket) do
@@ -81,6 +72,12 @@ defmodule AppWeb.DeviceControlLive do
     )}
   end
 
+  # Ignore async Tortoise ack
+  @impl true
+  def handle_info({{Tortoise, _client_id}, _ref, _result}, socket) do
+    {:noreply, socket}
+  end
+
   @impl true
   def handle_info({:device_count_error, error_msg}, socket) do
     {:noreply, assign(socket,
@@ -95,6 +92,20 @@ defmodule AppWeb.DeviceControlLive do
       device_status: device_status,
       loading: false,
       message: "Device status updated"
+    )}
+  end
+
+  @impl true
+  def handle_info({:device_status_append, entry}, socket) do
+    new_status = socket.assigns.device_status ++ [entry]
+    trimmed = if length(new_status) > 200 do
+      Enum.take(new_status, -200)
+    else
+      new_status
+    end
+
+    {:noreply, assign(socket,
+      device_status: trimmed
     )}
   end
 
@@ -120,7 +131,6 @@ defmodule AppWeb.DeviceControlLive do
         <button phx-click="set_device_count" phx-value-count={@new_device_count} disabled={@loading}>
           <%= if @loading, do: "Updating...", else: "Update" %>
         </button>
-        <button phx-click="refresh_status">Refresh</button>
         <button phx-click="test_click">Test Click</button>
       </div>
 
@@ -130,7 +140,21 @@ defmodule AppWeb.DeviceControlLive do
 
       <div>
         <strong>Status</strong>
-        <pre style="background:#f7f7f7; padding:8px; border:1px solid #ddd; max-height:280px; overflow:auto;">{inspect(@device_status)}</pre>
+        <div style="background:#f7f7f7; padding:8px; border:1px solid #ddd; max-height:280px; overflow:auto;">
+          <ul style="list-style:none; margin:0; padding:0;">
+            <%= for entry <- @device_status do %>
+              <li style="padding:4px 0; border-bottom:1px solid #eee;">
+                <code>
+                  <%= if is_map(entry) do %>
+                    id=<%= entry["id"] || entry[:id] %> value=<%= entry["value"] || entry[:value] %>
+                  <% else %>
+                    <%= inspect(entry) %>
+                  <% end %>
+                </code>
+              </li>
+            <% end %>
+          </ul>
+        </div>
       </div>
     </div>
     """

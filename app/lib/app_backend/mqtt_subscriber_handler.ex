@@ -27,6 +27,10 @@ defmodule AppBackend.MQTTSubscriberHandler do
         Logger.info("Device count updated to: #{count}")
         Phoenix.PubSub.broadcast(AppBackend.PubSub, "device_updates", {:device_count_updated, count})
 
+      {:ok, %{"current_count" => count}} ->
+        Logger.info("Device count received: #{count}")
+        Phoenix.PubSub.broadcast(AppBackend.PubSub, "device_updates", {:device_count_updated, count})
+
       {:ok, data} ->
         Logger.warning("Unknown status message format: #{inspect(data)}")
 
@@ -34,6 +38,23 @@ defmodule AppBackend.MQTTSubscriberHandler do
         Logger.error("Failed to parse status message: #{payload}")
     end
 
+    {:ok, state}
+  end
+
+  @doc """
+  Stream device telemetry to LiveView status panel
+  """
+  @impl true
+  def handle_message(["iot", "devices"], payload, state) do
+    Logger.info("[MQTT Subscriber] Telemetry: #{payload}")
+
+    entry =
+      case Jason.decode(payload) do
+        {:ok, map} when is_map(map) -> map
+        _ -> %{raw: payload}
+      end
+
+    Phoenix.PubSub.broadcast(AppBackend.PubSub, "device_updates", {:device_status_append, entry})
     {:ok, state}
   end
 

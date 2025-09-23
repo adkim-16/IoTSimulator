@@ -42,6 +42,9 @@ defmodule IotSimulator.ControlSubscriber do
       :ok ->
         Logger.info("Published device count status: #{count}")
         {:ok, :published}
+      {:ok, _ref} ->
+        Logger.info("Published device count status: #{count}")
+        {:ok, :published}
       {:error, reason} ->
         Logger.error("Failed to publish device count status: #{inspect(reason)}")
         {:error, reason}
