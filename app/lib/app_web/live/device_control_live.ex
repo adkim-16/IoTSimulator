@@ -2,19 +2,43 @@ defmodule AppWeb.DeviceControlLive do
   use AppWeb, :live_view
 
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(_params, session, socket) do
     if connected?(socket) do
       # Subscribe to Phoenix PubSub for real-time updates
       Phoenix.PubSub.subscribe(AppBackend.PubSub, "device_updates")
     end
 
+    # Get current user from session
+    current_user = get_current_user(session)
+
+    # Load simulation state from database
+    simulation_state = load_simulation_state(current_user)
+
     {:ok, assign(socket,
-      device_count: 0,
-      device_status: [],
-      new_device_count: 0,
+      device_count: simulation_state.device_count,
+      device_status: simulation_state.device_status,
+      new_device_count: simulation_state.device_count,
       loading: false,
-      message: nil
+      message: nil,
+      current_user: current_user
     )}
+  end
+
+  # Helper function to get current user from session
+  defp get_current_user(session) do
+    case session["user_id"] do
+      nil -> nil
+      user_id -> AppBackend.Accounts.get_user!(user_id)
+    end
+  end
+
+  # Helper function to load simulation state from database
+  defp load_simulation_state(nil), do: %{device_count: 0, device_status: []}
+  defp load_simulation_state(user) do
+    case AppBackend.Simulations.get_active_simulation(user.id) do
+      nil -> %{device_count: 0, device_status: []}
+      simulation -> %{device_count: simulation.device_count, device_status: []}
+    end
   end
 
   @impl true
@@ -23,9 +47,16 @@ defmodule AppWeb.DeviceControlLive do
       {count, ""} when count >= 0 ->
         socket = assign(socket, loading: true, message: "Sending set_device_count...")
 
+        # Save to database
+        AppBackend.Simulations.set_active_simulation(socket.assigns.current_user.id, count)
+
         case AppBackend.MQTTPublisher.set_device_count(count) do
           {:ok, :published} ->
-            {:noreply, assign(socket, new_device_count: count, message: "Command sent. Waiting for simulator...")}
+            {:noreply, assign(socket,
+              new_device_count: count,
+              device_count: count,
+              message: "Command sent. Waiting for simulator..."
+            )}
           {:error, reason} ->
             {:noreply, assign(socket, loading: false, message: "Failed to publish: #{inspect(reason)}")}
         end
@@ -36,15 +67,12 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
-  def handle_event("reset_device_count", _params, socket) do
-    socket = assign(socket, loading: true, message: "Sending reset_device_count...")
-
-    case AppBackend.MQTTPublisher.set_device_count(0) do
-      {:ok, :published} ->
-        {:noreply, assign(socket, new_device_count: 0, message: "Reset command sent. Waiting for simulator...")}
-      {:error, reason} ->
-        {:noreply, assign(socket, loading: false, message: "Failed to publish reset: #{inspect(reason)}")}
-    end
+  def handle_event("test_click", _params, socket) do
+    # SIMPLE TEST: Just a basic click test
+    {:noreply, assign(socket,
+      message: "SIMPLE TEST CLICK WORKED!",
+      loading: false
+    )}
   end
 
   @impl true
@@ -58,7 +86,22 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
-  # refresh_status removed; we stream live telemetry so a manual refresh isn't needed
+  def handle_event("reset_device_count", _params, socket) do
+    # Stop simulation in database
+    AppBackend.Simulations.stop_active_simulation(socket.assigns.current_user.id)
+
+    case AppBackend.MQTTPublisher.set_device_count(0) do
+      {:ok, :published} ->
+        {:noreply, assign(socket,
+          device_count: 0,
+          new_device_count: 0,
+          device_status: [],
+          message: "Simulation stopped"
+        )}
+      {:error, reason} ->
+        {:noreply, assign(socket, message: "Failed to stop simulation: #{inspect(reason)}")}
+    end
+  end
 
   @impl true
   def handle_event("clear_message", _params, socket) do
@@ -66,19 +109,21 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
-  def handle_info({:device_count_updated, count}, socket) do
-    message =
-      if count == 0 do
-        "Simulation stopped"
-      else
-        "Device count updated to #{count}"
-      end
+  def handle_event("logout", _params, socket) do
+    # Clear the session and redirect to login
+    {:noreply,
+     socket
+     |> put_flash(:info, "You have been logged out")
+     |> redirect(to: "/login")}
+  end
 
+  @impl true
+  def handle_info({:device_count_updated, count}, socket) do
     {:noreply, assign(socket,
       device_count: count,
       new_device_count: count,
       loading: false,
-      message: message
+      message: "Device count updated to #{count}"
     )}
   end
 
@@ -107,23 +152,64 @@ defmodule AppWeb.DeviceControlLive do
 
   @impl true
   def handle_info({:device_status_append, entry}, socket) do
-    new_status = socket.assigns.device_status ++ [entry]
-    trimmed = if length(new_status) > 200 do
-      Enum.take(new_status, -200)
+    # Add debug logging
+    require Logger
+    Logger.info("[LiveView] Received device status: #{inspect(entry)}")
+
+    # Update device in place - maintain position
+    updated_status = update_device_in_place(socket.assigns.device_status, entry)
+
+    Logger.info("[LiveView] Updated device count: #{length(updated_status)}")
+
+    # Keep only the last 200 entries to prevent memory issues
+    trimmed_status = if length(updated_status) > 200 do
+      Enum.take(updated_status, -200)
     else
-      new_status
+      updated_status
     end
 
     {:noreply, assign(socket,
-      device_status: trimmed
+      device_status: trimmed_status
     )}
+  end
+
+  # Helper function to update device in place - maintains position
+  defp update_device_in_place(device_status, %{"id" => device_id} = new_entry) do
+    # Find the index of existing device with same ID
+    existing_index = Enum.find_index(device_status, fn entry ->
+      case entry do
+        %{"id" => id} -> id == device_id
+        %{id: id} -> id == device_id
+        _ -> false
+      end
+    end)
+
+    case existing_index do
+      nil ->
+        # Device doesn't exist, add it to the end
+        device_status ++ [new_entry]
+      index ->
+        # Device exists, update it in place
+        List.replace_at(device_status, index, new_entry)
+    end
+  end
+
+  defp update_device_in_place(device_status, entry) do
+    # If no ID, just append
+    device_status ++ [entry]
   end
 
   @impl true
   def render(assigns) do
     ~H"""
     <div style="padding: 16px; font-family: system-ui, Arial, sans-serif;">
-      <h1>Device Control</h1>
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+        <h1>Device Control</h1>
+        <div>
+          <span style="margin-right: 15px;">Welcome, <%= @current_user.username %>!</span>
+          <button phx-click="logout" style="color: #666; text-decoration: none; background: none; border: none; cursor: pointer;">Logout</button>
+        </div>
+      </div>
 
       <%= if @message do %>
         <div style="margin: 8px 0; padding: 8px; border: 1px solid #999; background: #eef;">
@@ -135,7 +221,7 @@ defmodule AppWeb.DeviceControlLive do
       <div style="margin: 12px 0;">
         <label>Number of Devices:</label>
         <form phx-change="update_count_input" style="display:inline-block; margin-left:8px;">
-          <input name="value" type="number" min="0" max="100" value={@new_device_count}
+          <input name="value" type="number" min="0" value={@new_device_count}
                  style="width: 80px;" />
         </form>
         <button phx-click="set_device_count" phx-value-count={@new_device_count} disabled={@loading}>
@@ -149,13 +235,14 @@ defmodule AppWeb.DeviceControlLive do
       </div>
 
       <div>
+        <strong>Device Status (Last 200 entries)</strong>
         <div style="background:#f7f7f7; padding:8px; border:1px solid #ddd; min-height:280px; overflow:auto;">
           <ul style="list-style:none; margin:0; padding:0;">
-            <%= for entry <- @device_status do %>
-              <li style="padding:4px 0; border-bottom:1px solid #eee;">
+            <%= for {entry, index} <- Enum.with_index(@device_status) do %>
+              <li style={"padding:4px 0; border-bottom:1px solid #eee; background: #{if rem(index, 2) == 0, do: "#f9f9f9", else: "white"};"}>
                 <code>
                   <%= if is_map(entry) do %>
-                    id=<%= entry["id"] || entry[:id] %> value=<%= entry["value"] || entry[:value] %>
+                    Device <%= entry["id"] || entry[:id] %>: <%= entry["value"] || entry[:value] %>
                   <% else %>
                     <%= inspect(entry) %>
                   <% end %>
