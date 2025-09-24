@@ -8,12 +8,27 @@ defmodule AppWeb.DeviceControlLive do
       Phoenix.PubSub.subscribe(AppBackend.PubSub, "device_updates")
     end
 
+    device_table_headers = [
+      "DEVICE_ID",
+      "LOCATION",
+      "STATUS",
+      "BATTERY",
+      "FREQUENCY",
+      "TYPE",
+      "VALUE",
+      "LAST UPDATED",
+      "SELECT"
+    ]
+
     {:ok, assign(socket,
       device_count: 0,
       device_status: [],
       new_device_count: 0,
       loading: false,
-      message: nil
+      message: nil,
+      device_table_headers: device_table_headers,
+      device_value_map: %{},
+      device_value_list: []
     )}
   end
 
@@ -120,51 +135,103 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
+    def handle_info({:device_value_append, entry}, socket) do
+      # add current timestamp to entry when value is updated
+      entry =
+        entry
+        |> Map.put("selected", Map.get(entry, "selected", false))
+        |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
+
+      device_value_map = Map.put(socket.assigns.device_value_map, entry["id"], entry)
+      device_value_list = Map.values(device_value_map)
+
+      {:noreply,
+        assign(socket,
+          device_value_map: device_value_map,
+          device_value_list: device_value_list
+        )}
+    end
+
+  @impl true
+  def handle_event("toggle_row", %{"id" => id}, socket) do
+    device_value_map = socket.assigns.device_value_map
+
+    updated_map =
+      Map.update!(device_value_map, id, fn entry ->
+        Map.put(entry, "selected", !entry["selected"])
+      end)
+
+    device_value_list = Map.values(updated_map)
+
+    {:noreply,
+      assign(socket,
+        device_value_map: updated_map,
+        device_value_list: device_value_list
+      )}
+  end
+
+  @impl true
   def render(assigns) do
     ~H"""
-    <div style="padding: 16px; font-family: system-ui, Arial, sans-serif;">
-      <h1>Device Control</h1>
+    <div>
+      <h1 style="margin-bottom: 40px">🛠 CONTROL PANEL</h1>
 
+      <%!-- CODE FOR INITIAL TESTING PURPOSES STARTS HERE --%>
       <%= if @message do %>
-        <div style="margin: 8px 0; padding: 8px; border: 1px solid #999; background: #eef;">
-          <span><%= @message %></span>
-          <button phx-click="clear_message" style="margin-left: 8px;">clear</button>
+        <div style="margin: 8px 0; padding: 8px; border: 1px solid #999; background: #eef; display: flex; justify-content: space-between; align-items: center;">
+          <div style="color: #000000ff"><%= @message %></div>
+          <button phx-click="clear_message">clear</button>
         </div>
       <% end %>
-
       <div style="margin: 12px 0;">
         <label>Number of Devices:</label>
         <form phx-change="update_count_input" style="display:inline-block; margin-left:8px;">
           <input name="value" type="number" min="0" max="100" value={@new_device_count}
-                 style="width: 80px;" />
+                style="width: 80px;" />
         </form>
         <button phx-click="set_device_count" phx-value-count={@new_device_count} disabled={@loading}>
           <%= if @loading, do: "Starting Simulation...", else: "Start Simulation" %>
         </button>
         <button phx-click="reset_device_count">Stop Simulation</button>
       </div>
+      <%!-- CODE FOR INITIAL TESTING PURPOSES ENDS HERE --%>
 
-      <div style="margin: 12px 0;">
-        <strong>Current Devices:</strong> <%= @device_count %>
-      </div>
+      <h2>Devices:</h2>
 
-      <div>
-        <div style="background:#f7f7f7; padding:8px; border:1px solid #ddd; min-height:280px; overflow:auto;">
-          <ul style="list-style:none; margin:0; padding:0;">
-            <%= for entry <- @device_status do %>
-              <li style="padding:4px 0; border-bottom:1px solid #eee;">
-                <code>
-                  <%= if is_map(entry) do %>
-                    id=<%= entry["id"] || entry[:id] %> value=<%= entry["value"] || entry[:value] %>
-                  <% else %>
-                    <%= inspect(entry) %>
-                  <% end %>
-                </code>
-              </li>
+        <table class="device-table">
+          <thead>
+            <tr>
+              <%= for header <- @device_table_headers do %>
+                <th><%= header %></th>
+              <% end %>
+            </tr>
+          </thead>
+
+          <tbody id="device-table-body" phx-update="replace">
+            <%= for entry <- @device_value_list do %>
+              <tr id={"device-#{entry["id"]}"}>
+                <td><%= entry["id"] %></td>
+                <td>TBD</td>
+                <%!-- TEMP: Hardcoded as online --%>
+                <td>🌐 Online</td>
+                <td>TBD</td>
+                <td>TBD</td>
+                <td>TBD</td>
+                <td><%= entry["value"] %></td>
+                <td><%= entry["last_updated"] %></td>
+                <td style="text-align: center;">
+                  <%!-- CHECKBOX DOESN'T WORK YET, WILL CLEAR TABLE IF YOU INTERACT WITH IT LOL --%>
+                  <input
+                    type="checkbox"
+                    phx-click="toggle_row"
+                    phx-value-id={entry["id"]}
+                    checked={entry["selected"]}
+                  />
+                </td>
+              </tr>
             <% end %>
-          </ul>
-        </div>
-      </div>
+          </tbody>
+        </table>
     </div>
     """
   end
