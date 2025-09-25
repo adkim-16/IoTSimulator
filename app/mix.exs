@@ -57,7 +57,9 @@ defmodule AppBackend.MixProject do
       {:jason, "~> 1.2"},
       {:dns_cluster, "~> 0.2.0"},
       {:bandit, "~> 1.5"},
-      {:tortoise, "~> 0.10"}
+      {:tortoise, "~> 0.10"},
+      {:esbuild, "~> 0.8", runtime: Mix.env() == :dev},
+      {:tailwind, "~> 0.2", runtime: Mix.env() == :dev}
     ]
   end
 
@@ -73,10 +75,17 @@ defmodule AppBackend.MixProject do
       "ecto.setup": ["ecto.create", "ecto.migrate", "run priv/repo/seeds.exs"],
       "ecto.reset": ["ecto.drop", "ecto.setup"],
       test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
-      "assets.setup": [],
-      "assets.build": ["compile"],
+      # "assets.setup": [],
+      # "assets.build": ["compile"],
+      # "assets.deploy": [
+      #   "compile",
+      #   "phx.digest"
+      # ],
+      "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
+      "assets.build": ["tailwind default", "esbuild default"],
       "assets.deploy": [
-        "compile",
+        "tailwind default --minify",
+        "esbuild default --minify",
         "phx.digest"
       ],
       precommit: ["compile --warning-as-errors", "deps.unlock --unused", "format", "test"]

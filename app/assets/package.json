@@ -1,0 +1,12 @@
+{
+  "private": true,
+  "dependencies": {
+    "esbuild": "^0.18.18",
+    "tailwindcss": "^3.3.2",
+    "postcss": "^8.4.24",
+    "autoprefixer": "^10.4.14",
+    "phoenix": "^1.7.0",
+    "phoenix_live_view": "^0.19.0",
+    "phoenix_html": "^3.3.0"
+  }
+}

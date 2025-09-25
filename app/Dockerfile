@@ -9,7 +9,11 @@ RUN mix deps.get
 RUN mix deps.compile
 
 COPY . .
+RUN npm install --prefix assets
 RUN mix compile
+
+RUN mix assets.setup
+RUN mix assets.deploy
 
 EXPOSE 4000
 CMD ["mix", "phx.server"]
