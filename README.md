@@ -55,3 +55,149 @@ Buttons you’ll see:
 - App code lives in `app/`. The LiveView for devices is under `app/lib/app_web/live/`.
 
 That’s it. It’s a simple loop: UI -> MQTT command -> simulator -> MQTT status -> UI updates.
+
+
+For running IOT simulation with DB integration 
+### 1. Start the Database and Services
+docker-compose up postgres mqtt-broker -d
+
+
+### 2. Run Database Migrations
+docker exec -it phoenix-unified-app mix ecto.migrate
+
+### 3. Seed the Database
+docker exec -it phoenix-unified-app mix run priv/repo/seeds.exs
+
+### 4. Start the Full Application
+docker-compose up -d
+
+
+
+### 1. Login
+- Go to http://localhost:4000
+- Login with `asnarana` / `123`
+- You'll be redirected to the simulation management page
+
+### 2. Create Simulations
+- Click "Create New Simulation"
+- Enter a name and device count
+- Click "Create Simulation"
+- Simulation is saved but not running
+
+### 3. Start a Simulation
+- Click "Start" on any simulation
+- You'll be automatically redirected to the live telemetry page
+- Watch real-time device data streaming
+
+### 4. Manage Simulations
+- Go back to simulations page
+- Stop running simulations
+- Delete simulations you don't need
+
+
+### Database Commands
+# Reset database (WARNING: deletes all data)
+docker exec -it phoenix-unified-app mix ecto.reset
+
+# Create new migration
+docker exec -it phoenix-unified-app mix ecto.gen.migration your_migration_name
+
+# rebuild and start 
+docker-compose up --build -d
+
+# while application is running, in another terminal (if you do docker-compose up --build), you can run command : 
+docker exec -it 2025fall-team13-mann-hummel-postgres-1 psql -U postgres -d my_app_dev
+- this will acess the postgres container and you will be able to see the simulations running. 
+
+
+# A. User Authenthication system
+ app/lib/app_backend/accounts.ex
+ app/lib/app_backend/accounts/user.ex
+ app/lib/app_web/controllers/auth_controller.ex
+ app/lib/app_web/plugs/auth_plug.ex
+
+Users stored in users table with hashed passwords
+Session-based authentication using signed cookies
+AuthPlug protects routes requiring login
+CSRF tokens protect all forms and AJAX requests
+
+Login → Validate credentials → Store user_id in session → Redirect to /simulations
+
+# B. Simulation Management System
+
+ app/lib/app_backend/simulations.ex
+ app/lib/app_backend/simulations/simulation.ex
+ app/lib/app_web/live/simulation_management_live.ex
+
+simulations:
+- id (primary key)
+- name (string)
+- created_by (foreign key to users.id)
+- model_quantities (jsonb) - e.g. %{"default" => 50}
+- config_json (jsonb)
+- updated_at (timestamp)
+
+
+Key Features:
+Create simulations: Saved to database (not running)
+Start/Stop simulations: Memory-based state tracking
+Delete simulations: Remove from database
+List all simulations: User-specific with status
+
+# right now, I seed database with life example of the hvac fans ,for right now I just keep field called default for testing purposes. Someone else can later implement that. 
+
+# C. Running state managment
+ app/lib/app_backend/running_simulations.ex
+
+ how it works:
+GenServer with ETS (Erlang Term Storage) table 
+Tracks {user_id, simulation_id} mappings
+Only one simulation per user can be running - right now --> we can later fix 
+In-memory state (not persisted to database) 
+
+
+ # Memory (RunningSimulations):
+- Stores ONLY the currently running simulation
+ - Temporary state
+ - user_id -> simulation_id mapping
+
+# D. Real-time Telemetry Display
+ app/lib/app_web/live/device_control_live.ex
+
+Features:
+Shows currently running simulation
+Real-time device status updates via Phoenix PubSub
+MQTT integration for live data streaming
+Clean telemetry display (no simulation controls)
+
+User Login → AuthController → Validate credentials → Store session → Redirect to /simulation
+Create Form → SimulationManagementLive → Simulations.create_simulation() → Database insert → UI update(ETS)
+Start Button → RunningSimulations.set_running() → MQTT command → IoT Simulator → Device spawning → Redirect to /devices
+IoT Devices → MQTT publish → Phoenix MQTTSubscriber → PubSub broadcast → DeviceControlLive → Real-time UI update
+Stop Button → RunningSimulations.stop_running() → MQTT stop command → IoT Simulator → Device cleanup → UI update
+
+** Right now its implementted such that there is ONE simulation running at one time.
+The system uses an in-memory ETS table to track running simulations:
+
+ ETS table stores: {user_id, simulation_id} 
+  Example: {1, 14} means user 123 has simulation 456 running
+
+Thought that is a good starting point. We can then implement multiple simulations. But at least right now, we have start, stop , login and, create, remove implemented 
+
+
+
+when starting a sim 
+- RunningSimulations.set_running_simulation(user_id, simulation_id)
+- AppBackend.MQTTPublisher.set_device_count(device_count)
+-  UI automatically updates to show "running" status
+
+when stopping sim 
+- RunningSimulations.stop_running_simulation(user_id)
+- AppBackend.MQTTPublisher.set_device_count(0)
+- right now the UI is bugging with stop ( like you will Stop it but you will not see option to start)
+- you have to reload page to see that change( requires more work)
+
+
+
+
+

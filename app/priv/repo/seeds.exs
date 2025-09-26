@@ -52,7 +52,6 @@ air_sensor_model = Repo.insert!(%DeviceModel{
 # Create a sample simulation
 Repo.insert!(%Simulation{
   name: "Office Building HVAC Simulation",
-  status: "stopped",
   created_by: admin_user.id,
   model_quantities: %{
     "hvac_fan_001" => 5,

@@ -16,7 +16,7 @@ defmodule AppWeb.AuthController do
         conn
         |> put_session(:user_id, user.id)
         |> put_flash(:info, "Welcome back, #{user.username}!")
-        |> redirect(to: "/devices")
+        |> redirect(to: "/simulations")
 
       {:error, :invalid_credentials} ->
         Logger.warning("Authentication failed for user: #{username}")

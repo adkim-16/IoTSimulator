@@ -26,7 +26,7 @@ defmodule AppWeb.Router do
 
   scope "/", AppWeb do
     pipe_through [:browser, :auth]
-
+    live "/simulations", SimulationManagementLive
     live "/devices", DeviceControlLive
   end
 end

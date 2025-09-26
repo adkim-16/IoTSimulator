@@ -1,5 +1,6 @@
 defmodule AppWeb.DeviceControlLive do
   use AppWeb, :live_view
+  alias AppBackend.Simulations.Simulation
 
   @impl true
   def mount(_params, session, socket) do
@@ -32,14 +33,20 @@ defmodule AppWeb.DeviceControlLive do
     end
   end
 
-  # Helper function to load simulation state from database
-  defp load_simulation_state(nil), do: %{device_count: 0, device_status: []}
-  defp load_simulation_state(user) do
-    case AppBackend.Simulations.get_active_simulation(user.id) do
-      nil -> %{device_count: 0, device_status: []}
-      simulation -> %{device_count: simulation.device_count, device_status: []}
+    # Helper function to load simulation state from database
+    defp load_simulation_state(nil), do: %{device_count: 0, device_status: []}
+    defp load_simulation_state(user) do
+      case AppBackend.RunningSimulations.get_running_simulation_id(user.id) do
+        nil -> %{device_count: 0, device_status: []}
+        simulation_id ->
+          case AppBackend.Simulations.get_simulation(user.id, simulation_id) do
+            nil -> %{device_count: 0, device_status: []}
+            simulation -> %{device_count: Simulation.device_count(simulation), device_status: []}
+          end
+      end
     end
-  end
+
+
 
   @impl true
   def handle_event("set_device_count", %{"count" => count_str} = _params, socket) do
@@ -48,7 +55,7 @@ defmodule AppWeb.DeviceControlLive do
         socket = assign(socket, loading: true, message: "Sending set_device_count...")
 
         # Save to database
-        AppBackend.Simulations.set_active_simulation(socket.assigns.current_user.id, count)
+        AppBackend.Simulations.set_simulation(socket.assigns.current_user.id, count)
 
         case AppBackend.MQTTPublisher.set_device_count(count) do
           {:ok, :published} ->
@@ -88,7 +95,7 @@ defmodule AppWeb.DeviceControlLive do
   @impl true
   def handle_event("reset_device_count", _params, socket) do
     # Stop simulation in database
-    AppBackend.Simulations.stop_active_simulation(socket.assigns.current_user.id)
+    AppBackend.Simulations.stop_simulation(socket.assigns.current_user.id)
 
     case AppBackend.MQTTPublisher.set_device_count(0) do
       {:ok, :published} ->
@@ -198,7 +205,6 @@ defmodule AppWeb.DeviceControlLive do
     # If no ID, just append
     device_status ++ [entry]
   end
-
   @impl true
   def render(assigns) do
     ~H"""
@@ -207,6 +213,7 @@ defmodule AppWeb.DeviceControlLive do
         <h1>Device Control</h1>
         <div>
           <span style="margin-right: 15px;">Welcome, <%= @current_user.username %>!</span>
+          <a href="/simulations" style="margin-right: 15px; padding: 8px 16px; background: #6c757d; color: white; text-decoration: none; border-radius: 4px;">Manage Simulations</a>
           <button phx-click="logout" style="color: #666; text-decoration: none; background: none; border: none; cursor: pointer;">Logout</button>
         </div>
       </div>
@@ -217,18 +224,6 @@ defmodule AppWeb.DeviceControlLive do
           <button phx-click="clear_message" style="margin-left: 8px;">clear</button>
         </div>
       <% end %>
-
-      <div style="margin: 12px 0;">
-        <label>Number of Devices:</label>
-        <form phx-change="update_count_input" style="display:inline-block; margin-left:8px;">
-          <input name="value" type="number" min="0" value={@new_device_count}
-                 style="width: 80px;" />
-        </form>
-        <button phx-click="set_device_count" phx-value-count={@new_device_count} disabled={@loading}>
-          <%= if @loading, do: "Starting Simulation...", else: "Start Simulation" %>
-        </button>
-        <button phx-click="reset_device_count">Stop Simulation</button>
-      </div>
 
       <div style="margin: 12px 0;">
         <strong>Current Devices:</strong> <%= @device_count %>

@@ -17,6 +17,7 @@ defmodule AppBackend.Application do
       # Re-enable MQTT now that authentication is working
       AppBackend.MQTTPublisher,
       AppBackend.MQTTSubscriber,
+      AppBackend.RunningSimulations,
       AppWeb.Endpoint
     ]
 
