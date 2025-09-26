@@ -157,9 +157,16 @@ In-memory state (not persisted to database)
 
 
  # Memory (RunningSimulations):
+  GenServer maintains the ETS table state
+ If it crashes, supervisor restarts it
+ State is managed in a controlled way
+  GenServer ensures thread-safe access to the ETS table
+
 - Stores ONLY the currently running simulation
  - Temporary state
  - user_id -> simulation_id mapping
+
+
 
 # D. Real-time Telemetry Display
  app/lib/app_web/live/device_control_live.ex
@@ -196,6 +203,7 @@ when stopping sim
 - AppBackend.MQTTPublisher.set_device_count(0)
 - right now the UI is bugging with stop ( like you will Stop it but you will not see option to start)
 - you have to reload page to see that change( requires more work)
+
 
 
 
