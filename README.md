@@ -59,23 +59,20 @@ That’s it. It’s a simple loop: UI -> MQTT command -> simulator -> MQTT statu
 
 For running IOT simulation with DB integration 
 ### 1. Start the Database and Services
-docker-compose up postgres mqtt-broker -d
+docker-compose up --build
 
-
-### 2. Run Database Migrations
+### 2. Run Database Migrations ( another terminal ) 
 docker exec -it phoenix-unified-app mix ecto.migrate
 
-### 3. Seed the Database
+### 3. Seed the Database 
 docker exec -it phoenix-unified-app mix run priv/repo/seeds.exs
 
-### 4. Start the Full Application
-docker-compose up -d
 
 
 
 ### 1. Login
 - Go to http://localhost:4000
-- Login with `asnarana` / `123`
+- Login with `admin` / `123`
 - You'll be redirected to the simulation management page
 
 ### 2. Create Simulations
@@ -135,6 +132,7 @@ simulations:
 - created_by (foreign key to users.id)
 - model_quantities (jsonb) - e.g. %{"default" => 50}
 - config_json (jsonb)
+- created_at(time)
 - updated_at (timestamp)
 
 
