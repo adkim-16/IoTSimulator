@@ -9,7 +9,6 @@ defmodule AppBackend.Accounts.User do
 
     has_many :simulations, AppBackend.Simulations.Simulation, foreign_key: :created_by
 
-    timestamps()
   end
 
   def changeset(user, attrs) do

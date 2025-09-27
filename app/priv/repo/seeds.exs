@@ -1,53 +1,49 @@
-# Script for populating the database. You can run it as:
-#
-#     mix run priv/repo/seeds.exs
-#
-# Inside the script, you can read and write to any of your
-# repositories directly:
-#
-#     AppBackend.Repo.insert!(%AppBackend.SomeSchema{})
-#
-# We recommend using the bang functions (`insert!`, `update!`
-# and so on) as they will fail if something goes wrong.
-
 alias AppBackend.Repo
 alias AppBackend.Accounts.User
 alias AppBackend.Devices.DeviceModel
 alias AppBackend.Simulations.Simulation
 
-# Delete existing user if it exists
+# Delete existing data
+Repo.delete_all(Simulation)
+Repo.delete_all(DeviceModel)
 Repo.delete_all(User)
 
-# Create admin user with correct password hash
+# Create admin user
 admin_user = Repo.insert!(%User{
-  username: "asnarana",
+  username: "admin",
   password_hash: :crypto.hash(:sha256, "123") |> Base.encode64()
 })
 
-# Create device models
-hvac_model = Repo.insert!(%DeviceModel{
-  model_key: "hvac_fan_001",
-  description: "HVAC Fan Controller",
-  default_frequency: 30,
-  default_fan_speed: 50,
-  capabilities: %{
-    "temperature_control" => true,
-    "fan_speed_control" => true,
-    "humidity_sensing" => true
-  }
-})
+# Create device models (only if they don't exist)
+hvac_model = case Repo.get_by(DeviceModel, model_key: "hvac_fan_001") do
+  nil -> Repo.insert!(%DeviceModel{
+    model_key: "hvac_fan_001",
+    description: "HVAC Fan Controller",
+    default_frequency: 30,
+    default_fan_speed: 50,
+    capabilities: %{
+      "temperature_control" => true,
+      "fan_speed_control" => true,
+      "humidity_sensing" => true
+    }
+  })
+  existing -> existing
+end
 
-air_sensor_model = Repo.insert!(%DeviceModel{
-  model_key: "air_sensor_001",
-  description: "Air Quality Sensor",
-  default_frequency: 60,
-  default_fan_speed: nil,
-  capabilities: %{
-    "co2_measurement" => true,
-    "pm25_measurement" => true,
-    "temperature_measurement" => true
-  }
-})
+air_sensor_model = case Repo.get_by(DeviceModel, model_key: "air_sensor_001") do
+  nil -> Repo.insert!(%DeviceModel{
+    model_key: "air_sensor_001",
+    description: "Air Quality Sensor",
+    default_frequency: 60,
+    default_fan_speed: nil,
+    capabilities: %{
+      "co2_measurement" => true,
+      "pm25_measurement" => true,
+      "temperature_measurement" => true
+    }
+  })
+  existing -> existing
+end
 
 # Create a sample simulation
 Repo.insert!(%Simulation{
@@ -64,6 +60,6 @@ Repo.insert!(%Simulation{
 })
 
 IO.puts("✅ Database seeded successfully!")
-IO.puts("👤 Admin user created: asnarana / 123")
-IO.puts("🏢 Device models created: HVAC Fan, Air Sensor")
+IO.puts("👤 Admin user created: admin / 123")
+IO.puts("🏢 Device models created/verified")
 IO.puts("📊 Sample simulation created")
