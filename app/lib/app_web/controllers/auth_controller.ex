@@ -6,7 +6,11 @@ defmodule AppWeb.AuthController do
   def login(conn, _params) do
     render(conn, :login)
   end
-
+#this method is called when user submits login form
+# it authenticates the user and sets the user_id in the session
+# if authentication is successful, it redirects to the simulations page
+# if authentication is unsuccessful, it renders the login page with an error message
+#this way when we can login and logout and see the previous simulations associated with user in ui
   def authenticate(conn, %{"username" => username, "password" => password}) do
     Logger.info("Authentication attempt for user: #{username}")
 

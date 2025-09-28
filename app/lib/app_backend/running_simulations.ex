@@ -12,6 +12,7 @@ defmodule AppBackend.RunningSimulations do
 
   def init(_state) do
     # Create ETS table to store user_id -> simulation_id mapping
+    # set means that the table is a set of tuples, so we can only have one simulation per user
     :ets.new(:running_simulations, [:named_table, :public, :set])
     {:ok, %{}}
   end

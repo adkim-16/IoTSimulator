@@ -3,7 +3,11 @@ defmodule AppWeb.SimulationManagementLive do
   alias AppBackend.Simulations
   alias AppBackend.Simulations.Simulation
   alias AppBackend.RunningSimulations
-
+# gets curr users from the database and set up the the initial state for the liveview with
+# current_user - The logged-in user
+#simulations - List of user's saved simulations
+#new_simulation - Empty form for creating new simulations
+#message - For displaying status messages
   @impl true
   def mount(_params, session, socket) do
     current_user = get_current_user(session)
@@ -16,14 +20,16 @@ defmodule AppWeb.SimulationManagementLive do
       message: nil
     )}
   end
-
+#after user has logged in and authenticated, this function is called to get the current user from the session
+# this will show the previous simulations associated with user in ui
   defp get_current_user(session) do
     case session["user_id"] do
       nil -> nil
       user_id -> AppBackend.Accounts.get_user!(user_id)
     end
   end
-
+# callback for various behaviors ( create, start, stop, delete ) sim
+#imp tag lls the Elixir compiler that the function below it is implementing a callback from a behavior (like a protocol or interface).
   @impl true
   def handle_event("create_simulation", %{"name" => name, "device_count" => count_str}, socket) do
     case Integer.parse(count_str) do

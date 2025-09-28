@@ -1,11 +1,15 @@
 defmodule AppWeb.DeviceControlLive do
   use AppWeb, :live_view
   alias AppBackend.Simulations.Simulation
-
+#MQTT Handler receives data from MQTT topic iot/devices
+#Handler processes the data and broadcasts it to Phoenix PubSub channel "device_updates"
+#LiveView subscribes to the PubSub channel "device_updates"
+#LiveView receives the data and updates the UI
   @impl true
   def mount(_params, session, socket) do
     if connected?(socket) do
       # Subscribe to Phoenix PubSub for real-time updates
+      # this is a phoneix pubsub channel name used for communication with live view server
       Phoenix.PubSub.subscribe(AppBackend.PubSub, "device_updates")
     end
 
@@ -34,8 +38,8 @@ defmodule AppWeb.DeviceControlLive do
   end
 
     # Helper function to load simulation state from database
-    defp load_simulation_state(nil), do: %{device_count: 0, device_status: []}
-    defp load_simulation_state(user) do
+  #defp load_simulation_state(nil), do: %{device_count: 0, device_status: []}
+  defp load_simulation_state(user) do
       case AppBackend.RunningSimulations.get_running_simulation_id(user.id) do
         nil -> %{device_count: 0, device_status: []}
         simulation_id ->
@@ -230,7 +234,7 @@ defmodule AppWeb.DeviceControlLive do
       </div>
 
       <div>
-        <strong>Device Status (Last 200 entries)</strong>
+       <!-- <strong>Device Status (Last 200 entries)</strong> -->
         <div style="background:#f7f7f7; padding:8px; border:1px solid #ddd; min-height:280px; overflow:auto;">
           <ul style="list-style:none; margin:0; padding:0;">
             <%= for {entry, index} <- Enum.with_index(@device_status) do %>
