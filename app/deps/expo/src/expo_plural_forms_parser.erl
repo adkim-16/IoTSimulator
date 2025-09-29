@@ -8,7 +8,7 @@ value({int, _Line, Int}) -> Int.
 
 operator({Op, _Line}) -> Op.
 
--file("/home/vscode/.asdf/installs/erlang/27.0.1/lib/parsetools-2.6/include/yeccpre.hrl", 0).
+-file("/usr/lib/erlang/lib/parsetools-2.6/include/yeccpre.hrl", 0).
 %%
 %% %CopyrightBegin%
 %%
