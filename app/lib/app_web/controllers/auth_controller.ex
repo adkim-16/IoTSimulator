@@ -2,10 +2,17 @@ defmodule AppWeb.AuthController do
   use AppWeb, :controller
   alias AppBackend.Accounts
   require Logger
-
+  #login tag is used to render login page
   def login(conn, _params) do
     render(conn, :login)
   end
+
+  # just regular phoenix controller, not a liveview
+  # login page does not need to be a liveview since it does not have much real time updates, state managment
+  # flow-->User enters credentials → Form submits → Server validates → Redirect to /simulations
+
+
+
 #this method is called when user submits login form
 # it authenticates the user and sets the user_id in the session
 # if authentication is successful, it redirects to the simulations page

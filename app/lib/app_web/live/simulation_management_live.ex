@@ -36,9 +36,11 @@ defmodule AppWeb.SimulationManagementLive do
       {count, ""} when count > 0 ->
         case Simulations.create_simulation(socket.assigns.current_user.id, %{
           name: name,
-          model_quantities: %{"default" => count}
+          model_quantities: %{"default" => count} # edit this later to include the hvac and air sensor models ( total quant would be sum of those)
         }) do
           {:ok, _simulation} ->
+            #socket.assigns.current_user.id is the user id of the current user
+            # i guess this is retreived from the session
             simulations = Simulations.list_user_simulations(socket.assigns.current_user.id)
             {:noreply, assign(socket,
               simulations: simulations,
@@ -111,6 +113,8 @@ defmodule AppWeb.SimulationManagementLive do
         {:noreply, assign(socket, message: "Simulation not found")}
     end
   end
+
+
 
   @impl true
   def handle_event("clear_message", _params, socket) do
@@ -212,3 +216,15 @@ defmodule AppWeb.SimulationManagementLive do
     """
   end
 end
+
+
+
+
+# right now when sim is stopped  and you view the devices page, you will see device count as 0, since that is the command that is sent to the mqtt broker to stop sim
+#next steps is to be able to show the last vaalues that was displayed when sim was running
+# when the devices are spawning, the ids should be in order, rightn now its random
+# add some functoinaltiy where you can view simulation data in stopped or running state from simulations page
+# the reloading with stop sim is buggy right now, have to manually refresh
+# add  a button to view simulation data in stopped or running state from simulations page, right not its there for running
+# I need to reference the endpoint devices/ simulation_id to be able to get the simulation facts from the database
+#instead of /devices, we should be directed to /simulations/simulation_id so that we can see correct simulation data even in stopped state

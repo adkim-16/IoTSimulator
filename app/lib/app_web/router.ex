@@ -19,7 +19,7 @@ defmodule AppWeb.Router do
 
     get "/", PageController, :home
     get "/login", AuthController, :login
-    post "/auth/authenticate", AuthController, :authenticate
+    post "/auth/authenticate", AuthController, :authenticate #controller action that is called when user submits login form
     post "/logout", AuthController, :logout
     delete "/logout", AuthController, :logout
   end
@@ -30,3 +30,4 @@ defmodule AppWeb.Router do
     live "/devices", DeviceControlLive
   end
 end
+#eventually need to add a route for simulations/ id so that we can access the simulation by id and see its details even in stopped state

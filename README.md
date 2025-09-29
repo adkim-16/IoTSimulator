@@ -133,7 +133,7 @@ simulations:
 - model_quantities (jsonb) - e.g. %{"default" => 50}
 - config_json (jsonb)
 - created_at(time)
-- updated_at (timestamp)
+- updated_at (timestamp)  ( tech no part of db)
 
 
 Key Features:
@@ -142,7 +142,7 @@ Start/Stop simulations: Memory-based state tracking
 Delete simulations: Remove from database
 List all simulations: User-specific with status
 
-# right now, I seed database with life example of the hvac fans ,for right now I just keep field called default for testing purposes. Someone else can later implement that. 
+# right now, I seed database with real life example of the hvac fans ,for right now I just keep field called default for testing purposes. Someone else can later implement that. 
 
 # C. Running state managment
  app/lib/app_backend/running_simulations.ex
@@ -154,7 +154,7 @@ Only one simulation per user can be running - right now --> we can later fix
 In-memory state (not persisted to database) 
 
 
- # Memory (RunningSimulations):
+ # Memory (RunningSimulations): app\lib\app_backend\running_simulations.ex
   GenServer maintains the ETS table state
  If it crashes, supervisor restarts it
  State is managed in a controlled way

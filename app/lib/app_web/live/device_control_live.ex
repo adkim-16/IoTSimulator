@@ -6,7 +6,7 @@ defmodule AppWeb.DeviceControlLive do
 #LiveView subscribes to the PubSub channel "device_updates"
 #LiveView receives the data and updates the UI
   @impl true
-  def mount(_params, session, socket) do
+  def mount(params, session, socket) do
     if connected?(socket) do
       # Subscribe to Phoenix PubSub for real-time updates
       # this is a phoneix pubsub channel name used for communication with live view server
@@ -37,18 +37,28 @@ defmodule AppWeb.DeviceControlLive do
     end
   end
 
-    # Helper function to load simulation state from database
-  #defp load_simulation_state(nil), do: %{device_count: 0, device_status: []}
-  defp load_simulation_state(user) do
-      case AppBackend.RunningSimulations.get_running_simulation_id(user.id) do
+   # Helper function to load simulation state from database
+defp load_simulation_state(user) do
+  case AppBackend.RunningSimulations.get_running_simulation_id(user.id) do
+    nil -> %{device_count: 0, device_status: []}
+    simulation_id ->
+      case AppBackend.Simulations.get_simulation(user.id, simulation_id) do
         nil -> %{device_count: 0, device_status: []}
-        simulation_id ->
-          case AppBackend.Simulations.get_simulation(user.id, simulation_id) do
-            nil -> %{device_count: 0, device_status: []}
-            simulation -> %{device_count: Simulation.device_count(simulation), device_status: []}
-          end
+        simulation -> %{device_count: Simulation.device_count(simulation), device_status: []}
       end
-    end
+  end
+end
+
+
+# right now when sim is stopped  and you view the devices page, you will see device count as 0, since that is the command that is sent to the mqtt broker to stop sim
+#next steps is to be able to show the last vaalues that was displayed when sim was running
+# when the devices are spawning, the ids should be in order, rightn now its random
+# add some functoinaltiy where you can view simulation data in stopped or running state from simulations page
+# the reloading with stop sim is buggy right now, have to manually refresh
+# add  a button to view simulation data in stopped or running state from simulations page, right not its there for running
+# I need to reference the endpoint devices/ simulation_id to be able to get the simulation facts from the database
+
+
 
 
 
