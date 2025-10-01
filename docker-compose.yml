@@ -62,7 +62,7 @@ services:
       - ./app:/app
       - deps:/app/deps
       - build:/app/_build
-      - /app/priv/static
+      # - /app/priv/static
     command: mix phx.server
     networks:
       - app-net
