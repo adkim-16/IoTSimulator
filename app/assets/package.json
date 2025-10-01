@@ -1,12 +1,15 @@
 {
   "private": true,
   "dependencies": {
-    "esbuild": "^0.18.18",
-    "tailwindcss": "^3.3.2",
-    "postcss": "^8.4.24",
     "autoprefixer": "^10.4.14",
+    "esbuild": "^0.17.11",
     "phoenix": "^1.7.0",
+    "phoenix_html": "^3.3.0",
     "phoenix_live_view": "^0.19.0",
-    "phoenix_html": "^3.3.0"
+    "postcss": "^8.4.24",
+    "tailwindcss": "^3.3.2"
+  },
+  "scripts": {
+    "deploy": "esbuild js/app.js --bundle --target=es2017 --outdir=../priv/static/assets/js && tailwindcss -i ./css/app.css -o ../priv/static/assets/css/app.css --minify"
   }
 }
