@@ -12,4 +12,4 @@ COPY . .
 RUN mix compile
 
 EXPOSE 4000
-CMD ["mix", "phx.server"]
+CMD ["sh", "-c", "mix ecto.create && mix ecto.migrate && mix run priv/repo/seeds.exs && mix phx.server"]
