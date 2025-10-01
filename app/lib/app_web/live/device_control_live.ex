@@ -1,12 +1,23 @@
 defmodule AppWeb.DeviceControlLive do
   use AppWeb, :live_view
-
+  alias AppBackend.Simulations.Simulation
+#MQTT Handler receives data from MQTT topic iot/devices
+#Handler processes the data and broadcasts it to Phoenix PubSub channel "device_updates"
+#LiveView subscribes to the PubSub channel "device_updates"
+#LiveView receives the data and updates the UI
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(params, session, socket) do
     if connected?(socket) do
       # Subscribe to Phoenix PubSub for real-time updates
+      # this is a phoneix pubsub channel name used for communication with live view server
       Phoenix.PubSub.subscribe(AppBackend.PubSub, "device_updates")
     end
+
+    # Get current user from session
+    current_user = get_current_user(session)
+
+    # Load simulation state from database
+    simulation_state = load_simulation_state(current_user)
 
     device_table_headers = [
       "DEVICE_ID",
@@ -21,16 +32,50 @@ defmodule AppWeb.DeviceControlLive do
     ]
 
     {:ok, assign(socket,
-      device_count: 0,
-      device_status: [],
-      new_device_count: 0,
+      device_count: simulation_state.device_count,
+      device_status: simulation_state.device_status,
+      new_device_count: simulation_state.device_count,
       loading: false,
       message: nil,
+      current_user: current_user,
       device_table_headers: device_table_headers,
       device_value_map: %{},
       device_value_list: []
     )}
   end
+
+  # Helper function to get current user from session
+  defp get_current_user(session) do
+    case session["user_id"] do
+      nil -> nil
+      user_id -> AppBackend.Accounts.get_user!(user_id)
+    end
+  end
+
+   # Helper function to load simulation state from database
+defp load_simulation_state(user) do
+  case AppBackend.RunningSimulations.get_running_simulation_id(user.id) do
+    nil -> %{device_count: 0, device_status: []}
+    simulation_id ->
+      case AppBackend.Simulations.get_simulation(user.id, simulation_id) do
+        nil -> %{device_count: 0, device_status: []}
+        simulation -> %{device_count: Simulation.device_count(simulation), device_status: []}
+      end
+  end
+end
+
+
+# right now when sim is stopped  and you view the devices page, you will see device count as 0, since that is the command that is sent to the mqtt broker to stop sim
+#next steps is to be able to show the last vaalues that was displayed when sim was running
+# when the devices are spawning, the ids should be in order, rightn now its random
+# add some functoinaltiy where you can view simulation data in stopped or running state from simulations page
+# the reloading with stop sim is buggy right now, have to manually refresh
+# add  a button to view simulation data in stopped or running state from simulations page, right not its there for running
+# I need to reference the endpoint devices/ simulation_id to be able to get the simulation facts from the database
+
+
+
+
 
   @impl true
   def handle_event("set_device_count", %{"count" => count_str} = _params, socket) do
@@ -38,9 +83,16 @@ defmodule AppWeb.DeviceControlLive do
       {count, ""} when count >= 0 ->
         socket = assign(socket, loading: true, message: "Sending set_device_count...")
 
+        # Save to database
+        AppBackend.Simulations.set_simulation(socket.assigns.current_user.id, count)
+
         case AppBackend.MQTTPublisher.set_device_count(count) do
           {:ok, :published} ->
-            {:noreply, assign(socket, new_device_count: count, message: "Command sent. Waiting for simulator...")}
+            {:noreply, assign(socket,
+              new_device_count: count,
+              device_count: count,
+              message: "Command sent. Waiting for simulator..."
+            )}
           {:error, reason} ->
             {:noreply, assign(socket, loading: false, message: "Failed to publish: #{inspect(reason)}")}
         end
@@ -51,15 +103,12 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
-  def handle_event("reset_device_count", _params, socket) do
-    socket = assign(socket, loading: true, message: "Sending reset_device_count...")
-
-    case AppBackend.MQTTPublisher.set_device_count(0) do
-      {:ok, :published} ->
-        {:noreply, assign(socket, new_device_count: 0, message: "Reset command sent. Waiting for simulator...")}
-      {:error, reason} ->
-        {:noreply, assign(socket, loading: false, message: "Failed to publish reset: #{inspect(reason)}")}
-    end
+  def handle_event("test_click", _params, socket) do
+    # SIMPLE TEST: Just a basic click test
+    {:noreply, assign(socket,
+      message: "SIMPLE TEST CLICK WORKED!",
+      loading: false
+    )}
   end
 
   @impl true
@@ -73,7 +122,22 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
-  # refresh_status removed; we stream live telemetry so a manual refresh isn't needed
+  def handle_event("reset_device_count", _params, socket) do
+    # Stop simulation in database
+    AppBackend.Simulations.stop_simulation(socket.assigns.current_user.id)
+
+    case AppBackend.MQTTPublisher.set_device_count(0) do
+      {:ok, :published} ->
+        {:noreply, assign(socket,
+          device_count: 0,
+          new_device_count: 0,
+          device_status: [],
+          message: "Simulation stopped"
+        )}
+      {:error, reason} ->
+        {:noreply, assign(socket, message: "Failed to stop simulation: #{inspect(reason)}")}
+    end
+  end
 
   @impl true
   def handle_event("clear_message", _params, socket) do
@@ -81,19 +145,21 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
-  def handle_info({:device_count_updated, count}, socket) do
-    message =
-      if count == 0 do
-        "Simulation stopped"
-      else
-        "Device count updated to #{count}"
-      end
+  def handle_event("logout", _params, socket) do
+    # Clear the session and redirect to login
+    {:noreply,
+     socket
+     |> put_flash(:info, "You have been logged out")
+     |> redirect(to: "/login")}
+  end
 
+  @impl true
+  def handle_info({:device_count_updated, count}, socket) do
     {:noreply, assign(socket,
       device_count: count,
       new_device_count: count,
       loading: false,
-      message: message
+      message: "Device count updated to #{count}"
     )}
   end
 
@@ -122,15 +188,24 @@ defmodule AppWeb.DeviceControlLive do
 
   @impl true
   def handle_info({:device_status_append, entry}, socket) do
-    new_status = socket.assigns.device_status ++ [entry]
-    trimmed = if length(new_status) > 200 do
-      Enum.take(new_status, -200)
+    # Add debug logging
+    require Logger
+    Logger.info("[LiveView] Received device status: #{inspect(entry)}")
+
+    # Update device in place - maintain position
+    updated_status = update_device_in_place(socket.assigns.device_status, entry)
+
+    Logger.info("[LiveView] Updated device count: #{length(updated_status)}")
+
+    # Keep only the last 200 entries to prevent memory issues
+    trimmed_status = if length(updated_status) > 200 do
+      Enum.take(updated_status, -200)
     else
-      new_status
+      updated_status
     end
 
     {:noreply, assign(socket,
-      device_status: trimmed
+      device_status: trimmed_status
     )}
   end
 
@@ -170,6 +245,31 @@ defmodule AppWeb.DeviceControlLive do
       )}
   end
 
+  # Helper function to update device in place - maintains position
+  defp update_device_in_place(device_status, %{"id" => device_id} = new_entry) do
+    # Find the index of existing device with same ID
+    existing_index = Enum.find_index(device_status, fn entry ->
+      case entry do
+        %{"id" => id} -> id == device_id
+        %{id: id} -> id == device_id
+        _ -> false
+      end
+    end)
+
+    case existing_index do
+      nil ->
+        # Device doesn't exist, add it to the end
+        device_status ++ [new_entry]
+      index ->
+        # Device exists, update it in place
+        List.replace_at(device_status, index, new_entry)
+    end
+  end
+
+  defp update_device_in_place(device_status, entry) do
+    # If no ID, just append
+    device_status ++ [entry]
+  end
   @impl true
   def render(assigns) do
     ~H"""

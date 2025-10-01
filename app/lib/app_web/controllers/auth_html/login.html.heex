@@ -1,0 +1,50 @@
+<div style="max-width: 400px; margin: 50px auto; padding: 20px; border: 1px solid #ddd; border-radius: 8px;">
+  <h2 style="text-align: center; margin-bottom: 30px;">Login</h2>
+  
+  <%= if @flash[:error] do %>
+    <div style="background: #fee; color: #c33; padding: 10px; margin-bottom: 20px; border-radius: 4px;">
+      <%= @flash[:error] %>
+    </div>
+  <% end %>
+
+  <%= if @flash[:info] do %>
+    <div style="background: #dfd; color: #363; padding: 10px; margin-bottom: 20px; border-radius: 4px;">
+      <%= @flash[:info] %>
+    </div>
+  <% end %>
+
+  <form action="/auth/authenticate" method="post">
+    <input type="hidden" name="_csrf_token" value={get_csrf_token()} />
+    
+    <div style="margin-bottom: 15px;">
+      <label for="username" style="display: block; margin-bottom: 5px; font-weight: bold;">Username:</label>
+      <input 
+        type="text" 
+        id="username" 
+        name="username" 
+        required 
+        style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;"
+      />
+    </div>
+    
+    <div style="margin-bottom: 15px;">
+      <label for="password" style="display: block; margin-bottom: 5px; font-weight: bold;">Password:</label>
+      <input 
+        type="password" 
+        id="password" 
+        name="password" 
+        required 
+        style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;"
+      />
+    </div>
+    
+    <button 
+      type="submit" 
+      style="width: 100%; background: #007bff; color: white; padding: 10px; border: none; border-radius: 4px; cursor: pointer; font-size: 16px;"
+    >
+      Login
+    </button>
+  </form>
+  
+  
+</div>

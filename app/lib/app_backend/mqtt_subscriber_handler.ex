@@ -6,18 +6,12 @@ defmodule AppBackend.MQTTSubscriberHandler do
   @behaviour Tortoise.Handler
   require Logger
 
-  @doc """
-  Called when the handler starts
-  """
   @impl true
   def init(opts) do
     Logger.info("[MQTT Subscriber Handler] Initialized with opts: #{inspect(opts)}")
     {:ok, %{}}
   end
 
-  @doc """
-  Handle device status updates from IoT simulation
-  """
   @impl true
   def handle_message(["iot", "status", "device_count"], payload, state) do
     Logger.info("[MQTT Subscriber] Received status message: #{payload}")
@@ -41,59 +35,62 @@ defmodule AppBackend.MQTTSubscriberHandler do
     {:ok, state}
   end
 
-  @doc """
-  Stream device telemetry to LiveView status panel
-  """
   @impl true
   def handle_message(["iot", "devices"], payload, state) do
     Logger.info("[MQTT Subscriber] Telemetry: #{payload}")
 
     entry =
       case Jason.decode(payload) do
-        {:ok, map} when is_map(map) -> map
-        _ -> %{raw: payload}
+        {:ok, map} when is_map(map) ->
+          # Ensure the entry has proper format with id and value
+          ensure_device_entry_format(map)
+        _ ->
+          %{"id" => "unknown", "value" => payload, "timestamp" => System.system_time(:millisecond)}
       end
 
+    Logger.info("[MQTT Subscriber] Broadcasting device status: #{inspect(entry)}")
     Phoenix.PubSub.broadcast(AppBackend.PubSub, "device_updates", {:device_status_append, entry})
     Phoenix.PubSub.broadcast(AppBackend.PubSub, "device_updates", {:device_value_append, entry})
     {:ok, state}
   end
 
-  @doc """
-  Ignore messages from other topics
-  """
   @impl true
-  def handle_message(_topic, _payload, state) do
+  def handle_message(topic, payload, state) do
+    Logger.info("[MQTT Subscriber] Received message on topic #{inspect(topic)}: #{payload}")
     {:ok, state}
   end
 
-  @doc """
-  Called when the connection status changes
-  """
   @impl true
   def connection(status, state) do
     Logger.info("[MQTT Subscriber] Connection status: #{inspect(status)}")
     {:ok, state}
   end
 
-  @doc """
-  Called when a subscription is acknowledged by the broker
-  """
   @impl true
   def subscription(status, topic_filter, state) do
     Logger.info(
       "[MQTT Subscriber] Subscription status: #{inspect(status)} for topic: #{inspect(topic_filter)}"
     )
-
     {:ok, state}
   end
 
-  @doc """
-  Called when the handler is terminating
-  """
   @impl true
   def terminate(reason, state) do
     Logger.info("[MQTT Subscriber] Terminating due to: #{inspect(reason)}")
     {:ok, state}
+  end
+
+  # Helper function to ensure device entry has proper format
+  defp ensure_device_entry_format(map) do
+    # Ensure we have id and value fields
+    id = map["id"] || map[:id] || "unknown"
+    value = map["value"] || map[:value] || "unknown"
+
+    %{
+      "id" => to_string(id),
+      "value" => to_string(value),
+      "timestamp" => System.system_time(:millisecond)
+    }
+    |> Map.merge(map)  # Keep any additional fields from the original map
   end
 end
