@@ -56,55 +56,104 @@ Buttons you’ll see:
 
 That’s it. It’s a simple loop: UI -> MQTT command -> simulator -> MQTT status -> UI updates.
 
+## Quick Start - First Time Setup
 
-For running IOT simulation with DB integration 
-### 1. Start the Database and Services
-docker-compose up --build
+### 1. Start all services in detached mode
+```bash
+docker compose up --build -d
+```
 
-### 2. Run Database Migrations ( another terminal ) 
+### 2. Wait 30-60 seconds for containers to initialize, then run migrations
+```bash
 docker exec -it phoenix-unified-app mix ecto.migrate
+```
 
-### 3. Seed the Database 
+### 3. Seed the database with default data
+```bash
 docker exec -it phoenix-unified-app mix run priv/repo/seeds.exs
+```
 
-
-
-
-### 1. Login
+### 4. Access the application
 - Go to http://localhost:4000
 - Login with `admin` / `123`
 - You'll be redirected to the simulation management page
 
-### 2. Create Simulations
+---
+
+## Using the Application
+
+### Create Simulations
 - Click "Create New Simulation"
 - Enter a name and device count
 - Click "Create Simulation"
 - Simulation is saved but not running
 
-### 3. Start a Simulation
+### Start a Simulation
 - Click "Start" on any simulation
 - You'll be automatically redirected to the live telemetry page
 - Watch real-time device data streaming
 
-### 4. Manage Simulations
+### Manage Simulations
 - Go back to simulations page
 - Stop running simulations
 - Delete simulations you don't need
 
+---
 
-### Database Commands
-# Reset database (WARNING: deletes all data)
-docker exec -it phoenix-unified-app mix ecto.reset
+## Troubleshooting
 
-# Create new migration
-docker exec -it phoenix-unified-app mix ecto.gen.migration your_migration_name
+### If you see "Phoenix.Ecto.PendingMigrationError":
+```bash
+docker exec -it phoenix-unified-app mix ecto.migrate
+```
 
-# rebuild and start 
-docker-compose up --build -d
+### If migrations fail or you want to start fresh:
+```bash
+# Stop all containers and remove volumes
+docker compose down -v
 
-# while application is running, in another terminal (if you do docker-compose up --build), you can run command : 
+# Start fresh
+docker compose up --build -d
+
+# Run migrations
+docker exec -it phoenix-unified-app mix ecto.migrate
+
+# Seed the database
+docker exec -it phoenix-unified-app mix run priv/repo/seeds.exs
+```
+
+---
+
+## Advanced Database Commands
+
+### Access PostgreSQL directly
+```bash
 docker exec -it 2025fall-team13-mann-hummel-postgres-1 psql -U postgres -d my_app_dev
-- this will acess the postgres container and you will be able to see the simulations running. 
+```
+
+### Create a new migration
+```bash
+docker exec -it phoenix-unified-app mix ecto.gen.migration your_migration_name
+```
+
+### View migration status
+```bash
+docker exec -it phoenix-unified-app mix ecto.migrations
+```
+
+### Reset database (WARNING: deletes all data)
+```bash
+# Stop all containers first
+docker compose down
+
+# Start fresh
+docker compose up -d
+
+# Reset the database
+docker exec -it phoenix-unified-app mix ecto.reset
+```
+
+---
 
 
 # A. User Authenthication system
@@ -154,7 +203,7 @@ Only one simulation per user can be running - right now --> we can later fix
 In-memory state (not persisted to database) 
 
 
- # Memory (RunningSimulations): app\lib\app_backend\running_simulations.ex
+ # Memory (RunningSimulations): 
   GenServer maintains the ETS table state
  If it crashes, supervisor restarts it
  State is managed in a controlled way
@@ -187,7 +236,7 @@ The system uses an in-memory ETS table to track running simulations:
  ETS table stores: {user_id, simulation_id} 
   Example: {1, 14} means user 123 has simulation 456 running
 
-Thought that is a good starting point. We can then implement multiple simulations. But at least right now, we have start, stop , login and, create, remove implemented 
+Thought that is a good starting point. We can then implement multiple simulations. ETS is good with this becuase we can support more entries ( meaning more users ) and within each entry, we can extend the type of ets entry from set to list such that the value is now list of ids ( meaning multiple running simulations at one time for a user) .But at least right now, we have start, stop , login and, create, remove implemented 
 
 
 
