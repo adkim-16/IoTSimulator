@@ -26,8 +26,8 @@ defmodule AppWeb.Router do
 
   scope "/", AppWeb do
     pipe_through [:browser, :auth]
+
     live "/simulations", SimulationManagementLive
-    live "/devices", DeviceControlLive
+    live "/simulations/:sim/devices", DeviceControlLive
   end
 end
-#eventually need to add a route for simulations/ id so that we can access the simulation by id and see its details even in stopped state

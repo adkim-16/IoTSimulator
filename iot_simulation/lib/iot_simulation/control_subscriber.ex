@@ -6,25 +6,20 @@ defmodule IotSimulator.ControlSubscriber do
   use GenServer
   require Logger
 
-  @client_id "iot_simulator_control"
-  @control_topic "iot/control/device_count"
-  @status_topic "iot/status/device_count"
-
   def start_link(_opts) do
     GenServer.start_link(__MODULE__, %{}, name: __MODULE__)
   end
 
   def init(_) do
-    # Start MQTT connection
     {:ok, _pid} =
       Tortoise.Connection.start_link(
-        client_id: @client_id,
+        client_id: "iot_simulator_control_#{System.get_env("SIMULATION_ID")}",
         server: {Tortoise.Transport.Tcp, host: mqtt_host(), port: mqtt_port()},
         handler: {IotSimulator.ControlSubscriberHandler, []},
-        subscriptions: [{@control_topic, 1}]
+        subscriptions: [{"iot/control/device_count/#{System.get_env("SIMULATION_ID")}", 1}]
       )
 
-    Logger.info("Control Subscriber started, listening to #{@control_topic}")
+    Logger.info("Control Subscriber started, listening to iot/control/device_count/#{System.get_env("SIMULATION_ID")}")
     {:ok, %{}}
   end
 
@@ -38,7 +33,7 @@ defmodule IotSimulator.ControlSubscriber do
       status: "updated"
     })
 
-    case Tortoise.publish(@client_id, @status_topic, payload, qos: 1) do
+    case Tortoise.publish("iot_simulator_control_#{System.get_env("SIMULATION_ID")}", "iot/status/device_count/#{System.get_env("SIMULATION_ID")}", payload, qos: 1) do
       :ok ->
         Logger.info("Published device count status: #{count}")
         {:ok, :published}

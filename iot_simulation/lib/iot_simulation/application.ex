@@ -12,17 +12,19 @@ defmodule IotSimulator.Application do
   use Application
 
   @doc """
-    Loads environment variables
-  """
-  if Mix.env() == :dev do
-    Dotenvy.load()
-  end
-
-  @doc """
     Starts the application and its supervision tree
   """
   @impl true
   def start(_type, _args) do
+    case Dotenvy.source("./.env") do
+      {:ok, env_vars} ->
+        Enum.each(env_vars, fn {k, v} -> System.put_env(k, v) end)
+
+      {:error, reason} ->
+        require Logger
+        Logger.warn("Failed to load .env file: #{inspect(reason)}")
+    end
+
     num_devices = get_num_devices()
 
     children = [

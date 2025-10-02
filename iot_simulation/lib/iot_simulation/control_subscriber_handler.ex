@@ -19,7 +19,7 @@ defmodule IotSimulator.ControlSubscriberHandler do
     Handle device control commands
   """
   @impl true
-  def handle_message(["iot", "control", "device_count"], payload, state) do
+  def handle_message(["iot", "control", "device_count", _simulation_id], payload, state) do
     Logger.info("[Control Subscriber] Received control message: #{payload}")
 
     case Jason.decode(payload) do

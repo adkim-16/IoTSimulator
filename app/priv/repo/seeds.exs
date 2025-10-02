@@ -48,7 +48,6 @@ end
 # Create a sample simulation
 Repo.insert!(%Simulation{
   name: "Office Building HVAC Simulation",
-  created_by: admin_user.id,
   model_quantities: %{
     "hvac_fan_001" => 5,
     "air_sensor_001" => 10

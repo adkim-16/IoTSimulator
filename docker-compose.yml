@@ -11,23 +11,6 @@ services:
     networks:
       - mqtt-net
 
-  # IoT Simulation
-  simulator:
-    build:
-      context: ./iot_simulation
-    container_name: iot-simulation
-    depends_on:
-      - mqtt-broker
-    environment:
-      - MQTT_HOST=mqtt-broker
-      - MQTT_PORT=1883
-    networks:
-      - mqtt-net
-      - app-net
-    ports:
-      - "4002:4000"
-    command: mix run --no-halt
-
   # PostgreSQL Database
   postgres:
     image: postgres:14
@@ -58,9 +41,22 @@ services:
       MQTT_PORT: 1883
     ports:
       - "4000:4000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - app-net
       - mqtt-net
+
+  # Build-only target for IoT Simulation image
+  simulation-builder:
+    build:
+      context: ./iot_simulation
+    image: iot-simulation
+    profiles:
+      - build-only
+    networks:
+      - mqtt-net
+      - app-net
 
 volumes:
   mosquitto_data:
@@ -68,6 +64,6 @@ volumes:
 
 networks:
   mqtt-net:
-    driver: bridge
+    external: true
   app-net:
     driver: bridge

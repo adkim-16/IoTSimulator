@@ -1,6 +1,6 @@
 defmodule AppBackend.MQTTSubscriber do
   @moduledoc """
-  MQTT Subscriber for receiving device status updates from IoT simulation
+    MQTT Subscriber for receiving device status updates from IoT simulation
   """
 
   use GenServer

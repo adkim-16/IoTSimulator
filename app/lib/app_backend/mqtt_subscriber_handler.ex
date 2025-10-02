@@ -1,6 +1,6 @@
 defmodule AppBackend.MQTTSubscriberHandler do
   @moduledoc """
-  Handles MQTT status messages from IoT simulation
+    Handles MQTT status messages from IoT simulation
   """
 
   @behaviour Tortoise.Handler

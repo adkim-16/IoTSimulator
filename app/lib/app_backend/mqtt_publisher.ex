@@ -7,7 +7,6 @@ defmodule AppBackend.MQTTPublisher do
   require Logger
 
   @client_id "backend_device_controller"
-  @control_topic "iot/control/device_count"
 
   def start_link(_opts) do
     GenServer.start_link(__MODULE__, %{}, name: __MODULE__)
@@ -30,14 +29,16 @@ defmodule AppBackend.MQTTPublisher do
   @doc """
     Send device count command to IoT simulation
   """
-  def set_device_count(count) when is_integer(count) and count >= 0 do
+  def set_device_count(simulation_id, count) when is_integer(count) and count >= 0 do
+    control_topic = "iot/control/device_count/#{simulation_id}"
+
     payload = Jason.encode!(%{
       command: "set_device_count",
       count: count,
       timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
     })
 
-    case Tortoise.publish(@client_id, @control_topic, payload, qos: 1) do
+    case Tortoise.publish(@client_id, control_topic, payload, qos: 1) do
       :ok ->
         Logger.info("Published device count command: #{count}")
         {:ok, :published}
@@ -53,13 +54,15 @@ defmodule AppBackend.MQTTPublisher do
   @doc """
     Get current device count from IoT simulation
   """
-  def get_device_count do
+  def get_device_count(simulation_id) do
+    control_topic = "iot/control/device_count/#{simulation_id}"
+
     payload = Jason.encode!(%{
       command: "get_device_count",
       timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
     })
 
-    case Tortoise.publish(@client_id, @control_topic, payload, qos: 1) do
+    case Tortoise.publish(@client_id, control_topic, payload, qos: 1) do
       :ok ->
         Logger.info("Published get device count command")
         {:ok, :published}

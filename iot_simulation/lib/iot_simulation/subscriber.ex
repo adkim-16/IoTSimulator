@@ -6,7 +6,6 @@ defmodule IotSimulator.Subscriber do
 
   use GenServer
 
-  @client_id "iot_simulator_subscriber"
   @topic "iot/devices"
 
   @doc """
@@ -21,9 +20,10 @@ defmodule IotSimulator.Subscriber do
   """
   @impl true
   def init(_) do
+    client_id = "iot_simulator_control_#{UUID.uuid4()}"
     {:ok, _pid} =
       Tortoise.Connection.start_link(
-        client_id: @client_id,
+        client_id: client_id,
         server: {Tortoise.Transport.Tcp, host: mqtt_host(), port: mqtt_port()},
         handler: {IotSimulator.MQTTSubscriberHandler, []},
         subscriptions: [{@topic, 0}]

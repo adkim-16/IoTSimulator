@@ -1,42 +1,64 @@
 defmodule AppBackend.Simulations do
   @moduledoc """
-  The Simulations context for managing simulation state.
+    The Simulations context for managing simulation state.
   """
 
   import Ecto.Query, warn: false
+
   alias AppBackend.Repo
   alias AppBackend.Simulations.Simulation
+  alias AppBackend.DockerManager
 
   @doc """
-  Gets all simulations for a user.
+    Starts a simulation (if not already running).
   """
-  def list_user_simulations(user_id) do
-    Repo.all(from s in Simulation,
-             where: s.created_by == ^user_id,
-             order_by: [desc: s.updated_at])
+  def start_simulation(simulation_id) do
+    if DockerManager.is_simulation_running?(simulation_id) do
+      {:error, :already_running}
+    else
+      DockerManager.start_simulation_container(simulation_id)
+    end
   end
 
   @doc """
-  Gets a specific simulation by ID for a user.
+    Stops a simulation (if it's running).
   """
-  def get_simulation(user_id, simulation_id) do
-    Repo.get_by(Simulation, id: simulation_id, created_by: user_id)
+  def stop_simulation(simulation_id) do
+    if DockerManager.is_simulation_running?(simulation_id) do
+      DockerManager.stop_simulation_container(simulation_id)
+    else
+      {:error, :not_running}
+    end
   end
 
   @doc """
-  Creates a new simulation.
+    Gets all simulations for a user.
   """
-  def create_simulation(user_id, attrs) do
+  def list_simulations() do
+    Repo.all(Simulation)
+  end
+
+  @doc """
+    Gets a specific simulation by ID for a user.
+  """
+  def get_simulation(simulation_id) do
+    Repo.get_by(Simulation, id: simulation_id)
+  end
+
+  @doc """
+    Creates a new simulation.
+  """
+  def create_simulation(attrs) do
     %Simulation{}
-    |> Simulation.changeset(Map.put(attrs, :created_by, user_id))
+    |> Simulation.changeset(attrs)
     |> Repo.insert()
   end
 
   @doc """
-  Updates a simulation.
+    Updates a simulation.
   """
-  def update_simulation(user_id, simulation_id, attrs) do
-    case get_simulation(user_id, simulation_id) do
+  def update_simulation(simulation_id, attrs) do
+    case get_simulation(simulation_id) do
       nil -> {:error, :not_found}
       simulation ->
         simulation
@@ -46,10 +68,10 @@ defmodule AppBackend.Simulations do
   end
 
   @doc """
-  Deletes a simulation.
+    Deletes a simulation.
   """
-  def delete_simulation(user_id, simulation_id) do
-    case get_simulation(user_id, simulation_id) do
+  def delete_simulation(simulation_id) do
+    case get_simulation(simulation_id) do
       nil -> {:error, :not_found}
       simulation -> Repo.delete(simulation)
     end
