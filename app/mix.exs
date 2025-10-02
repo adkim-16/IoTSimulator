@@ -57,7 +57,9 @@ defmodule AppBackend.MixProject do
       {:jason, "~> 1.2"},
       {:dns_cluster, "~> 0.2.0"},
       {:bandit, "~> 1.5"},
-      {:tortoise, "~> 0.10"}
+      {:tortoise, "~> 0.10"},
+      {:excoveralls, "~> 0.18", only: :test},
+      {:meck, "~> 0.9", only: :test}
     ]
   end
 
