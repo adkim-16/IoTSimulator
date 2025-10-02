@@ -88,6 +88,8 @@ defmodule AppBackend.MixProject do
       {:tortoise, "~> 0.10"},
       {:esbuild, "~> 0.8", runtime: Mix.env() == :dev},
       {:tailwind, "~> 0.2", runtime: Mix.env() == :dev}
+      {:excoveralls, "~> 0.18", only: :test},
+      {:meck, "~> 0.9", only: :test}
     ]
   end
 

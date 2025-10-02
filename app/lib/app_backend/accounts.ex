@@ -10,6 +10,10 @@ defmodule AppBackend.Accounts do
   @doc """
   Authenticates a user with username and password.
   """
+  def authenticate_user(username, password) when is_nil(username) do
+    {:error, :invalid_credentials}
+  end
+
   def authenticate_user(username, password) do
     user = Repo.get_by(User, username: username)
 
@@ -45,6 +49,7 @@ defmodule AppBackend.Accounts do
   @doc """
   Gets a single user by username.
   """
+  def get_user_by_username(username) when is_nil(username), do: nil
   def get_user_by_username(username), do: Repo.get_by(User, username: username)
 
   # Simple password hashing (use Argon2 in production)
