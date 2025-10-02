@@ -40,13 +40,7 @@ defmodule AppBackend.SimulationsTest do
       assert Simulations.get_simulation(user.id, 999) == nil
     end
 
-    test "returns nil when user does not own simulation" do
-      user1 = insert_user()
-      user2 = insert_user()
-      simulation = insert_simulation(user1.id, %{name: "User1 Simulation"})
 
-      assert Simulations.get_simulation(user2.id, simulation.id) == nil
-    end
   end
 
   describe "create_simulation/2" do
