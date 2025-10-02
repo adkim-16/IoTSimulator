@@ -21,24 +21,20 @@
 // Load directly from served static assets so the browser can resolve imports without a bundler
 // Load Phoenix libs directly served from deps via Plug.Static
 // Include phoenix_html to handle method=PUT/DELETE in forms and buttons.
-import "phoenix_html"
+import "../vendor/phoenix_html.js"
 
 // Establish Phoenix Socket and LiveView configuration.
-import {Socket} from "phoenix"
-import {LiveSocket} from "phoenix_live_view"
+import {Socket} from "../vendor/phoenix.mjs"
+import {LiveSocket} from "../vendor/phoenix_live_view.esm.js"
 
-const colocatedHooks = {}
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
-  params: {_csrf_token: csrfToken},
-  hooks: {...colocatedHooks},
+  params: {_csrf_token: csrfToken}
 })
-
 
 liveSocket.connect()
 window.liveSocket = liveSocket
-
 
 if (typeof process !== "undefined" && process.env && process.env.NODE_ENV === "development") {
   window.addEventListener("phx:live_reload:attached", ({detail: reloader}) => {

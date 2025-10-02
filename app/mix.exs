@@ -19,12 +19,13 @@ defmodule AppBackend.MixProject do
             js/app.js
             --bundle
             --target=es2017
-            --outdir=#{Path.join(["priv", "static", "assets", "js"])}
-            --sourcemap=inline
-            --loader:.js=jsx
+            --outdir=../priv/static/assets
+            --external:/fonts/*
+            --external:/images/*
           ),
-          cd: Path.expand(".", __DIR__),
-          env: %{"NODE_PATH" => Path.expand("deps", __DIR__)}
+          cd: Path.expand("../assets", __DIR__),
+          env: %{"NODE_PATH" => Path.expand("../deps", __DIR__)}
+          # env: %{"NODE_PATH" => Path.expand("../assets/node_modules", __DIR__)}
         ]
       ],
       tailwind: [
@@ -108,9 +109,12 @@ defmodule AppBackend.MixProject do
       #   "compile",
       #   "phx.digest"
       # ],
-      "assets.setup": ["cmd --cd assets npm install"],
-      "assets.build": ["cmd --cd assets npm run deploy"],
-      "assets.deploy": ["cmd --cd assets npm run deploy", "phx.digest"],
+      # "assets.setup": ["cmd --cd assets npm install"],
+      # "assets.build": ["cmd --cd assets npm run deploy"],
+      # "assets.deploy": ["cmd --cd assets npm run deploy", "phx.digest"],
+      "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
+      "assets.build": ["tailwind default", "esbuild default"],
+      "assets.deploy": ["tailwind default --minify", "esbuild default --minify", "phx.digest"],
       # "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
       # "assets.build": ["tailwind default", "esbuild default"],
       # "assets.deploy": [

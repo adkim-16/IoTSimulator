@@ -1,6 +1,8 @@
 defmodule AppWeb.DeviceControlLive do
   use AppWeb, :live_view
+  alias AppBackend.Simulations
   alias AppBackend.Simulations.Simulation
+  alias AppBackend.RunningSimulations
 #MQTT Handler receives data from MQTT topic iot/devices
 #Handler processes the data and broadcasts it to Phoenix PubSub channel "device_updates"
 #LiveView subscribes to the PubSub channel "device_updates"
@@ -13,11 +15,15 @@ defmodule AppWeb.DeviceControlLive do
       Phoenix.PubSub.subscribe(AppBackend.PubSub, "device_updates")
     end
 
-    # Get current user from session
-    current_user = get_current_user(session)
-
+    current_user = socket.assigns.current_user
     # Load simulation state from database
     simulation_state = load_simulation_state(current_user)
+
+    active_simulation =
+      case RunningSimulations.get_running_simulation_id(current_user.id) do
+        nil -> nil
+        sim_id -> Simulations.get_simulation(current_user.id, sim_id)
+      end
 
     device_table_headers = [
       "DEVICE_ID",
@@ -32,6 +38,7 @@ defmodule AppWeb.DeviceControlLive do
     ]
 
     {:ok, assign(socket,
+      configured_device_count: simulation_state.device_count,
       device_count: simulation_state.device_count,
       device_status: simulation_state.device_status,
       new_device_count: simulation_state.device_count,
@@ -40,16 +47,9 @@ defmodule AppWeb.DeviceControlLive do
       current_user: current_user,
       device_table_headers: device_table_headers,
       device_value_map: %{},
-      device_value_list: []
+      device_value_list: [],
+      active_simulation: active_simulation
     )}
-  end
-
-  # Helper function to get current user from session
-  defp get_current_user(session) do
-    case session["user_id"] do
-      nil -> nil
-      user_id -> AppBackend.Accounts.get_user!(user_id)
-    end
   end
 
    # Helper function to load simulation state from database
@@ -73,10 +73,6 @@ end
 # add  a button to view simulation data in stopped or running state from simulations page, right not its there for running
 # I need to reference the endpoint devices/ simulation_id to be able to get the simulation facts from the database
 
-
-
-
-
   @impl true
   def handle_event("set_device_count", %{"count" => count_str} = _params, socket) do
     case Integer.parse(count_str) do
@@ -84,7 +80,7 @@ end
         socket = assign(socket, loading: true, message: "Sending set_device_count...")
 
         # Save to database
-        AppBackend.Simulations.set_simulation(socket.assigns.current_user.id, count)
+        RunningSimulations.set_running_simulation(socket.assigns.current_user.id, :manual)
 
         case AppBackend.MQTTPublisher.set_device_count(count) do
           {:ok, :published} ->
@@ -124,7 +120,7 @@ end
   @impl true
   def handle_event("reset_device_count", _params, socket) do
     # Stop simulation in database
-    AppBackend.Simulations.stop_simulation(socket.assigns.current_user.id)
+    RunningSimulations.stop_running_simulation(socket.assigns.current_user.id)
 
     case AppBackend.MQTTPublisher.set_device_count(0) do
       {:ok, :published} ->
@@ -146,11 +142,13 @@ end
 
   @impl true
   def handle_event("logout", _params, socket) do
-    # Clear the session and redirect to login
+    # Stop any running simulation for this user
+    RunningSimulations.stop_running_simulation(socket.assigns.current_user.id)
+
     {:noreply,
-     socket
-     |> put_flash(:info, "You have been logged out")
-     |> redirect(to: "/login")}
+    socket
+    |> put_flash(:info, "You have been logged out")
+    |> redirect(to: "/login")}
   end
 
   @impl true
@@ -159,7 +157,8 @@ end
       device_count: count,
       new_device_count: count,
       loading: false,
-      message: "Device count updated to #{count}"
+      # message: "Device count updated to #{count}",
+      message: "Simulation stopped successfully."
     )}
   end
 
@@ -218,7 +217,11 @@ end
         |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
 
       device_value_map = Map.put(socket.assigns.device_value_map, entry["id"], entry)
-      device_value_list = Map.values(device_value_map)
+      device_value_list =
+        device_value_map
+        |> Map.values()
+        |> Enum.sort_by(& &1["id"])
+        |> Enum.take(-200)  # Keep last 200 devices
 
       {:noreply,
         assign(socket,
@@ -232,8 +235,8 @@ end
     device_value_map = socket.assigns.device_value_map
 
     updated_map =
-      Map.update!(device_value_map, id, fn entry ->
-        Map.put(entry, "selected", !entry["selected"])
+      Map.update(device_value_map, id, %{"id" => id, "selected" => true}, fn entry ->
+        Map.merge(entry, %{"selected" => !Map.get(entry, "selected", false)})
       end)
 
     device_value_list = Map.values(updated_map)
@@ -270,6 +273,47 @@ end
     # If no ID, just append
     device_status ++ [entry]
   end
+
+  @impl true
+  def handle_event("start_simulation", %{"count" => count_str}, socket) do
+    case Integer.parse(count_str) do
+      {count, ""} when count >= 0 ->
+        RunningSimulations.set_running_simulation(socket.assigns.current_user.id, :manual)
+
+        case AppBackend.MQTTPublisher.set_device_count(count) do
+          {:ok, :published} ->
+            {:noreply,
+            assign(socket,
+              active_simulation: %{id: :manual, device_count: count},
+              message: "Simulation started with #{count} devices!"
+            )}
+
+          {:error, reason} ->
+            {:noreply, assign(socket, message: "Failed to start simulation: #{inspect(reason)}")}
+        end
+
+      _ ->
+        {:noreply, assign(socket, message: "Invalid device count")}
+    end
+  end
+
+  @impl true
+  def handle_event("stop_simulation", _params, socket) do
+    RunningSimulations.stop_running_simulation(socket.assigns.current_user.id)
+
+    case AppBackend.MQTTPublisher.set_device_count(0) do
+      {:ok, :published} ->
+        {:noreply,
+         assign(socket,
+           active_simulation: nil,
+           message: "Simulation stopped!"
+         )}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, message: "Failed to stop simulation: #{inspect(reason)}")}
+    end
+  end
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -286,13 +330,13 @@ end
       <div style="margin: 12px 0;">
         <label>Number of Devices:</label>
         <form phx-change="update_count_input" style="display:inline-block; margin-left:8px;">
-          <input name="value" type="number" min="0" max="100" value={@new_device_count}
+          <input name="value" type="number" min="0" max="100" value={@configured_device_count}
                 style="width: 80px;" />
         </form>
-        <button phx-click="set_device_count" phx-value-count={@new_device_count} disabled={@loading}>
+        <button phx-click="start_simulation" phx-value-count={@new_device_count} disabled={@loading}>
           <%= if @loading, do: "Starting Simulation...", else: "Start Simulation" %>
         </button>
-        <button phx-click="reset_device_count">Stop Simulation</button>
+        <button phx-click="stop_simulation">Stop Simulation</button>
       </div>
       <%!-- CODE FOR INITIAL TESTING PURPOSES ENDS HERE --%>
 
@@ -320,7 +364,7 @@ end
                 <td><%= entry["value"] %></td>
                 <td><%= entry["last_updated"] %></td>
                 <td style="text-align: center;">
-                  <%!-- CHECKBOX DOESN'T WORK YET, WILL CLEAR TABLE IF YOU INTERACT WITH IT LOL --%>
+                  <%!-- Checkbox still has bugs, will deal with later --%>
                   <input
                     type="checkbox"
                     phx-click="toggle_row"

@@ -138,11 +138,11 @@ defmodule AppWeb.SimulationManagementLive do
     <div style="padding: 16px; font-family: system-ui, Arial, sans-serif;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
         <h1>Simulation Management</h1>
-        <div>
+        <%!-- <div>
           <span style="margin-right: 15px;">Welcome, <%= @current_user.username %>!</span>
 
           <button phx-click="logout" style="color: #666; text-decoration: none; background: none; border: none; cursor: pointer;">Logout</button>
-        </div>
+        </div> --%>
       </div>
 
       <%= if @message do %>

@@ -24,10 +24,13 @@ defmodule AppWeb.Router do
     delete "/logout", AuthController, :logout
   end
 
-  scope "/", AppWeb do
-    pipe_through [:browser, :auth]
-    live "/simulations", SimulationManagementLive
-    live "/devices", DeviceControlLive
+  live_session :default, on_mount: [AppWeb.UserOnMount] do
+    scope "/", AppWeb do
+      pipe_through [:browser, :auth]
+
+      live "/simulations", SimulationManagementLive
+      live "/devices", DeviceControlLive
+    end
   end
 end
 #eventually need to add a route for simulations/ id so that we can access the simulation by id and see its details even in stopped state
