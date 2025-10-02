@@ -87,7 +87,7 @@ defmodule AppBackend.MixProject do
       {:bandit, "~> 1.5"},
       {:tortoise, "~> 0.10"},
       {:esbuild, "~> 0.8", runtime: Mix.env() == :dev},
-      {:tailwind, "~> 0.2", runtime: Mix.env() == :dev}
+      {:tailwind, "~> 0.2", runtime: Mix.env() == :dev},
       {:excoveralls, "~> 0.18", only: :test},
       {:meck, "~> 0.9", only: :test}
     ]
