@@ -8,6 +8,7 @@ defmodule AppBackend.Simulations do
   alias AppBackend.Repo
   alias AppBackend.Simulations.Simulation
   alias AppBackend.DockerManager
+  alias AppBackend.PubSub
 
   @doc """
     Starts a simulation (if not already running).
@@ -59,7 +60,9 @@ defmodule AppBackend.Simulations do
   """
   def update_simulation(simulation_id, attrs) do
     case get_simulation(simulation_id) do
-      nil -> {:error, :not_found}
+      nil ->
+        {:error, :not_found}
+
       simulation ->
         simulation
         |> Simulation.changeset(attrs)

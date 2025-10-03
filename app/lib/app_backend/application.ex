@@ -4,7 +4,6 @@ defmodule AppBackend.Application do
   @moduledoc false
   use Application
 
-
   @impl true
   def start(_type, _args) do
     children = [
@@ -20,7 +19,6 @@ defmodule AppBackend.Application do
     opts = [strategy: :one_for_one, name: AppBackend.Supervisor]
     Supervisor.start_link(children, opts)
   end
-
 
   # Tell Phoenix to update the endpoint configuration
   # whenever the application is updated.

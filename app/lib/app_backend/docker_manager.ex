@@ -20,12 +20,19 @@ defmodule AppBackend.DockerManager do
     name = container_name(simulation_id)
 
     cmd = [
-      "docker", "run", "-d",
-      "--name", name,
-      "--network", @default_network,
-      "--env", "MQTT_HOST=mqtt-broker",
-      "--env", "MQTT_PORT=1883",
-      "--env", "SIMULATION_ID=#{simulation_id}",
+      "docker",
+      "run",
+      "-d",
+      "--name",
+      name,
+      "--network",
+      @default_network,
+      "--env",
+      "MQTT_HOST=mqtt-broker",
+      "--env",
+      "MQTT_PORT=1883",
+      "--env",
+      "SIMULATION_ID=#{simulation_id}",
       @image_name
     ]
 
@@ -35,6 +42,13 @@ defmodule AppBackend.DockerManager do
 
     if status == 0 do
       Logger.info("Started container #{name}: #{output}")
+
+      AppBackend.PubSub.broadcast(
+        App.PubSub,
+        "simulations",
+        {:simulation_status_changed, simulation_id, :started}
+      )
+
       {:ok, name}
     else
       Logger.error("Failed to start container #{name}: #{output}")
@@ -51,6 +65,13 @@ defmodule AppBackend.DockerManager do
 
     if status == 0 do
       Logger.info("Stopped and removed container #{name}")
+
+      AppBackend.PubSub.broadcast(
+        App.PubSub,
+        "simulations",
+        {:simulation_status_changed, simulation_id, :stopped}
+      )
+
       :ok
     else
       Logger.warn("Failed to stop/remove container #{name}: #{output}")
@@ -73,11 +94,15 @@ defmodule AppBackend.DockerManager do
   @doc """
   List all running simulation containers (for admin use).
   """
+  """
   def list_running_simulations do
     {output, _status} =
-      System.cmd("docker", ["ps", "--filter", "name=simualtion_", "--format", "{{.Names}}"], stderr_to_stdout: true)
+      System.cmd("docker", ["ps", "--filter", "name=simulation_", "--format", "{{.Names}}"],
+        stderr_to_stdout: true
+      )
 
     output
     |> String.split("\n", trim: true)
   end
+  """
 end

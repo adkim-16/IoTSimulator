@@ -20,6 +20,7 @@ defmodule AppWeb.DeviceControlLive do
     simulation_state = load_simulation_state(simulation_id)
 
     {:ok, assign(socket,
+      simulation_id: simulation_id,
       device_count: simulation_state.device_count,
       device_status: simulation_state.device_status,
       new_device_count: simulation_state.device_count,
@@ -58,9 +59,9 @@ defmodule AppWeb.DeviceControlLive do
         socket = assign(socket, loading: true, message: "Sending set_device_count...")
 
         # Save to database
-        AppBackend.Simulations.set_simulation(socket.assigns.current_user.id, count)
+        AppBackend.Simulations.set_simulation(socket.assigns.simulation_id, count)
 
-        case AppBackend.MQTTPublisher.set_device_count(count) do
+        case AppBackend.MQTTPublisher.set_device_count(socket.assigns.simulation_id, count) do
           {:ok, :published} ->
             {:noreply, assign(socket,
               new_device_count: count,
@@ -208,6 +209,7 @@ defmodule AppWeb.DeviceControlLive do
     # If no ID, just append
     device_status ++ [entry]
   end
+
   @impl true
   def render(assigns) do
     ~H"""

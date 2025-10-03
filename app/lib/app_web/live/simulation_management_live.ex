@@ -10,12 +10,16 @@ defmodule AppWeb.SimulationManagementLive do
     current_user = get_current_user(session)
     simulations = Simulations.list_simulations()
 
+    if connected?(socket), do: Phoenix.PubSub.subscribe(AppBackend.PubSub, "simulations")
+
     {:ok,
      assign(socket,
        current_user: current_user,
        simulations: simulations,
        new_simulation: %{name: "", device_count: 0},
-       message: nil
+       message: nil,
+       starting_simulation_id: nil,
+       stopping_simulation_id: nil
      )}
   end
 
@@ -43,9 +47,11 @@ defmodule AppWeb.SimulationManagementLive do
                new_simulation: %{name: "", device_count: 0},
                message: "Simulation created successfully!"
              )}
+
           {:error, _changeset} ->
             {:noreply, assign(socket, message: "Failed to create simulation")}
         end
+
       _ ->
         {:noreply, assign(socket, message: "Invalid device count")}
     end
@@ -56,13 +62,21 @@ defmodule AppWeb.SimulationManagementLive do
     case Simulations.get_simulation(simulation_id) do
       nil ->
         {:noreply, assign(socket, message: "Simulation not found")}
+
       simulation ->
-        container_name = docker_container_name(simulation)
-        case DockerManager.start_simulation_container(container_name) do
+        case DockerManager.start_simulation_container(simulation.id) do
           {:ok, _container_name} ->
-            {:noreply, redirect(socket, to: "/simulations/#{simulation_id}/devices")}
-          {output, exit_code} ->
-            {:noreply, assign(socket, message: "Failed to start simulation container. Exit code #{exit_code}: #{output}")}
+            {:noreply,
+            assign(socket,
+              message: "Starting simulation...",
+              starting_simulation_id: simulation.id
+            )}
+
+          {:error, output} ->
+            {:noreply,
+            assign(socket,
+              message: "Failed to start simulation container: #{output}"
+            )}
         end
     end
   end
@@ -72,23 +86,37 @@ defmodule AppWeb.SimulationManagementLive do
     case Simulations.get_simulation(simulation_id) do
       nil ->
         {:noreply, assign(socket, message: "Simulation not found")}
+
       simulation ->
-        container_name = docker_container_name(simulation)
-        case DockerManager.stop_simulation_container(container_name) do
-          {_, 0} ->
-            simulations = Simulations.list_simulations()
+        case DockerManager.stop_simulation_container(simulation.id) do
+          :ok ->
             {:noreply,
-             assign(socket,
-               simulations: simulations,
-               message: "Simulation stopped!"
-             )}
-          {output, _} ->
+            assign(socket,
+              message: "Stopping simulation...",
+              stopping_simulation_id: simulation.id
+            )}
+
+          {:error, output} ->
             {:noreply,
-             assign(socket,
-               message: "Failed to stop container: #{output}"
-             )}
+            assign(socket,
+              message: "Failed to stop container: #{output}"
+            )}
         end
     end
+  end
+
+   @impl true
+  def handle_info({:simulation_status_changed, simulation_id, status}, socket) do
+    updated_simulations =
+      Enum.map(socket.assigns.simulations, fn sim ->
+        if sim.id == simulation_id do
+          AppBackend.Simulations.get_simulation(sim.id)
+        else
+          sim
+        end
+      end)
+
+    {:noreply, assign(socket, simulations: updated_simulations, message: nil)}
   end
 
   @impl true
@@ -96,17 +124,21 @@ defmodule AppWeb.SimulationManagementLive do
     case Simulations.get_simulation(simulation_id) do
       nil ->
         {:noreply, assign(socket, message: "Simulation not found")}
+
       simulation ->
-        container_name = docker_container_name(simulation)
-        DockerManager.stop_simulation_container(container_name)
+        # The stop is done here to ensure the container is gone before delete
+        DockerManager.stop_simulation_container(simulation.id)
+
         case Simulations.delete_simulation(simulation_id) do
           {:ok, _simulation} ->
             simulations = Simulations.list_simulations()
+
             {:noreply,
              assign(socket,
                simulations: simulations,
                message: "Simulation deleted!"
-            )}
+             )}
+
           {:error, _} ->
             {:noreply, assign(socket, message: "Failed to delete simulation")}
         end
@@ -126,12 +158,8 @@ defmodule AppWeb.SimulationManagementLive do
      |> redirect(to: "/login")}
   end
 
-  defp docker_container_name(simulation) do
-    "sim_#{simulation.id}"
-  end
-
   defp simulation_running?(simulation) do
-    DockerManager.simulation_running?(docker_container_name(simulation))
+    DockerManager.simulation_running?(simulation.id)
   end
 
   @impl true
@@ -153,7 +181,6 @@ defmodule AppWeb.SimulationManagementLive do
         </div>
       <% end %>
 
-      <!-- Create New Simulation -->
       <div style="margin: 20px 0; padding: 20px; border: 1px solid #ddd; border-radius: 8px;">
         <h3>Create New Simulation</h3>
         <form phx-submit="create_simulation">
@@ -171,7 +198,6 @@ defmodule AppWeb.SimulationManagementLive do
         </form>
       </div>
 
-      <!-- List Simulations -->
       <div style="margin: 20px 0;">
         <h3>Simulations</h3>
         <%= if Enum.empty?(@simulations) do %>
@@ -180,13 +206,25 @@ defmodule AppWeb.SimulationManagementLive do
           <div style="display: grid; gap: 10px;">
             <%= for simulation <- @simulations do %>
               <% running = simulation_running?(simulation) %>
-              <div style={"padding: 15px; border: 1px solid #ddd; border-radius: 8px; background: #{if running, do: "#e8f5e8", else: "#f9f9f9"};"}>
+              <% is_starting = @starting_simulation_id == simulation.id %>
+              <% is_stopping = @stopping_simulation_id == simulation.id %>
+
+              <div style={"padding: 15px; border: 1px solid #ddd; border-radius: 8px; background: #{cond do is_starting -> "#fffbe6" ; is_stopping -> "#fff2f1" ; running -> "#e8f5e8" ; true -> "#f9f9f9" end};"}>
                 <div style="display: flex; justify-content: space-between; align-items: center;">
                   <div>
                     <h4 style="margin: 0;"><%= simulation.name %></h4>
                     <p style="margin: 5px 0; color: #666;">
+                      Simulation ID: <%= simulation.id %> |
                       Devices: <%= Simulation.device_count(simulation) %> |
-                      Status: <span style={"color: #{if running, do: "green", else: "gray"};"}><%= if running, do: "running", else: "stopped" %></span> |
+                      Status:
+                      <span style={"color: #{cond do is_starting -> "orange" ; is_stopping -> "red" ; running -> "green" ; true -> "gray" end};"}>
+                        <%= cond do
+                          is_starting -> "starting..."
+                          is_stopping -> "stopping..."
+                          running -> "running"
+                          true -> "stopped"
+                        end %>
+                      </span> |
                       Created: <%= Calendar.strftime(simulation.updated_at, "%Y-%m-%d %H:%M") %>
                     </p>
                   </div>
@@ -196,16 +234,19 @@ defmodule AppWeb.SimulationManagementLive do
                         View Live
                       </a>
                       <button phx-click="stop_simulation" phx-value-id={simulation.id}
+                              disabled={is_stopping || is_starting}
                               style="padding: 5px 10px; background: #dc3545; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 5px;">
-                        Stop
+                        <%= if is_stopping, do: "Stopping...", else: "Stop" %>
                       </button>
                     <% else %>
                       <button phx-click="start_simulation" phx-value-id={simulation.id}
+                              disabled={is_stopping || is_starting}
                               style="padding: 5px 10px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 5px;">
-                        Start
+                        <%= if is_starting, do: "Starting...", else: "Start" %>
                       </button>
                     <% end %>
                     <button phx-click="delete_simulation" phx-value-id={simulation.id}
+                            disabled={is_stopping || is_starting}
                             style="padding: 5px 10px; background: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer;">
                       Delete
                     </button>

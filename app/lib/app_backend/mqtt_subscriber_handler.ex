@@ -19,11 +19,21 @@ defmodule AppBackend.MQTTSubscriberHandler do
     case Jason.decode(payload) do
       {:ok, %{"current_count" => count, "status" => "updated"}} ->
         Logger.info("Device count updated to: #{count}")
-        Phoenix.PubSub.broadcast(AppBackend.PubSub, "device_updates", {:device_count_updated, count})
+
+        Phoenix.PubSub.broadcast(
+          AppBackend.PubSub,
+          "device_updates",
+          {:device_count_updated, count}
+        )
 
       {:ok, %{"current_count" => count}} ->
         Logger.info("Device count received: #{count}")
-        Phoenix.PubSub.broadcast(AppBackend.PubSub, "device_updates", {:device_count_updated, count})
+
+        Phoenix.PubSub.broadcast(
+          AppBackend.PubSub,
+          "device_updates",
+          {:device_count_updated, count}
+        )
 
       {:ok, data} ->
         Logger.warning("Unknown status message format: #{inspect(data)}")
@@ -44,8 +54,13 @@ defmodule AppBackend.MQTTSubscriberHandler do
         {:ok, map} when is_map(map) ->
           # Ensure the entry has proper format with id and value
           ensure_device_entry_format(map)
+
         _ ->
-          %{"id" => "unknown", "value" => payload, "timestamp" => System.system_time(:millisecond)}
+          %{
+            "id" => "unknown",
+            "value" => payload,
+            "timestamp" => System.system_time(:millisecond)
+          }
       end
 
     Logger.info("[MQTT Subscriber] Broadcasting device status: #{inspect(entry)}")
@@ -70,6 +85,7 @@ defmodule AppBackend.MQTTSubscriberHandler do
     Logger.info(
       "[MQTT Subscriber] Subscription status: #{inspect(status)} for topic: #{inspect(topic_filter)}"
     )
+
     {:ok, state}
   end
 
@@ -90,6 +106,7 @@ defmodule AppBackend.MQTTSubscriberHandler do
       "value" => to_string(value),
       "timestamp" => System.system_time(:millisecond)
     }
-    |> Map.merge(map)  # Keep any additional fields from the original map
+    # Keep any additional fields from the original map
+    |> Map.merge(map)
   end
 end

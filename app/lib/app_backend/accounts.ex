@@ -17,6 +17,7 @@ defmodule AppBackend.Accounts do
       nil ->
         # User not found
         {:error, :invalid_credentials}
+
       user ->
         # Check password (in production, use Argon2 or bcrypt)
         if user.password_hash == hash_password(password) do

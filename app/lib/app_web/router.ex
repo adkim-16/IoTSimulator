@@ -19,7 +19,8 @@ defmodule AppWeb.Router do
 
     get "/", PageController, :home
     get "/login", AuthController, :login
-    post "/auth/authenticate", AuthController, :authenticate #controller action that is called when user submits login form
+    # controller action that is called when user submits login form
+    post "/auth/authenticate", AuthController, :authenticate
     post "/logout", AuthController, :logout
     delete "/logout", AuthController, :logout
   end

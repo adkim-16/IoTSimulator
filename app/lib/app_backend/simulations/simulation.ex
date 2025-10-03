@@ -17,7 +17,8 @@ defmodule AppBackend.Simulations.Simulation do
   end
 
   # Calculate total device count from model_quantities
-  def device_count(%__MODULE__{model_quantities: model_quantities}) when is_map(model_quantities) do
+  def device_count(%__MODULE__{model_quantities: model_quantities})
+      when is_map(model_quantities) do
     model_quantities
     |> Map.values()
     |> Enum.sum()

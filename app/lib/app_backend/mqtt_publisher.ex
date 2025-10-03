@@ -32,19 +32,22 @@ defmodule AppBackend.MQTTPublisher do
   def set_device_count(simulation_id, count) when is_integer(count) and count >= 0 do
     control_topic = "iot/control/device_count/#{simulation_id}"
 
-    payload = Jason.encode!(%{
-      command: "set_device_count",
-      count: count,
-      timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
-    })
+    payload =
+      Jason.encode!(%{
+        command: "set_device_count",
+        count: count,
+        timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
+      })
 
-    case Tortoise.publish(@client_id, control_topic, payload, qos: 1) do
+    case Tortoise.publish(@client_id, control_topic, payload, qos: 1, retain: true) do
       :ok ->
         Logger.info("Published device count command: #{count}")
         {:ok, :published}
+
       {:ok, _ref} ->
         Logger.info("Published device count command: #{count}")
         {:ok, :published}
+
       {:error, reason} ->
         Logger.error("Failed to publish device count: #{inspect(reason)}")
         {:error, reason}
@@ -57,18 +60,21 @@ defmodule AppBackend.MQTTPublisher do
   def get_device_count(simulation_id) do
     control_topic = "iot/control/device_count/#{simulation_id}"
 
-    payload = Jason.encode!(%{
-      command: "get_device_count",
-      timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
-    })
+    payload =
+      Jason.encode!(%{
+        command: "get_device_count",
+        timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
+      })
 
     case Tortoise.publish(@client_id, control_topic, payload, qos: 1) do
       :ok ->
         Logger.info("Published get device count command")
         {:ok, :published}
+
       {:ok, _ref} ->
         Logger.info("Published get device count command")
         {:ok, :published}
+
       {:error, reason} ->
         Logger.error("Failed to publish get device count: #{inspect(reason)}")
         {:error, reason}

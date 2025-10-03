@@ -14,6 +14,7 @@ defmodule AppWeb.DeviceController do
               message: "Device count command sent",
               count: count
             })
+
           {:error, reason} ->
             conn
             |> put_status(:service_unavailable)
@@ -23,6 +24,7 @@ defmodule AppWeb.DeviceController do
               error: inspect(reason)
             })
         end
+
       _ ->
         conn
         |> put_status(:bad_request)
@@ -37,12 +39,13 @@ defmodule AppWeb.DeviceController do
     Get current device count
   """
   def get_device_count(conn, _params) do
-    case AppBackend.MQTTPublisher.get_device_count do
+    case AppBackend.MQTTPublisher.get_device_count() do
       {:ok, :published} ->
         json(conn, %{
           status: "success",
           message: "Device count request sent"
         })
+
       {:error, reason} ->
         conn
         |> put_status(:service_unavailable)

@@ -15,7 +15,9 @@ defmodule AppWeb.AuthPlug do
     if user_id do
       case Accounts.get_user(user_id) do
         {:ok, user} ->
-          assign(conn, :current_user, user)  # add user to request
+          # add user to request
+          assign(conn, :current_user, user)
+
         _ ->
           redirect_to_login(conn)
       end

@@ -8,7 +8,6 @@ defmodule AppBackend.Accounts.User do
     field :password, :string, virtual: true
 
     has_many :simulations, AppBackend.Simulations.Simulation, foreign_key: :created_by
-
   end
 
   def changeset(user, attrs) do
@@ -26,6 +25,7 @@ defmodule AppBackend.Accounts.User do
       %Ecto.Changeset{valid?: true, changes: %{password: password}} ->
         hashed_password = :crypto.hash(:sha256, password) |> Base.encode64()
         put_change(changeset, :password_hash, hashed_password)
+
       _ ->
         changeset
     end

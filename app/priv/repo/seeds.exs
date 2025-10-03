@@ -9,41 +9,50 @@ Repo.delete_all(DeviceModel)
 Repo.delete_all(User)
 
 # Create admin user
-admin_user = Repo.insert!(%User{
-  username: "admin",
-  password_hash: :crypto.hash(:sha256, "123") |> Base.encode64()
-})
+admin_user =
+  Repo.insert!(%User{
+    username: "admin",
+    password_hash: :crypto.hash(:sha256, "123") |> Base.encode64()
+  })
 
 # Create device models (only if they don't exist)
-hvac_model = case Repo.get_by(DeviceModel, model_key: "hvac_fan_001") do
-  nil -> Repo.insert!(%DeviceModel{
-    model_key: "hvac_fan_001",
-    description: "HVAC Fan Controller",
-    default_frequency: 30,
-    default_fan_speed: 50,
-    capabilities: %{
-      "temperature_control" => true,
-      "fan_speed_control" => true,
-      "humidity_sensing" => true
-    }
-  })
-  existing -> existing
-end
+hvac_model =
+  case Repo.get_by(DeviceModel, model_key: "hvac_fan_001") do
+    nil ->
+      Repo.insert!(%DeviceModel{
+        model_key: "hvac_fan_001",
+        description: "HVAC Fan Controller",
+        default_frequency: 30,
+        default_fan_speed: 50,
+        capabilities: %{
+          "temperature_control" => true,
+          "fan_speed_control" => true,
+          "humidity_sensing" => true
+        }
+      })
 
-air_sensor_model = case Repo.get_by(DeviceModel, model_key: "air_sensor_001") do
-  nil -> Repo.insert!(%DeviceModel{
-    model_key: "air_sensor_001",
-    description: "Air Quality Sensor",
-    default_frequency: 60,
-    default_fan_speed: nil,
-    capabilities: %{
-      "co2_measurement" => true,
-      "pm25_measurement" => true,
-      "temperature_measurement" => true
-    }
-  })
-  existing -> existing
-end
+    existing ->
+      existing
+  end
+
+air_sensor_model =
+  case Repo.get_by(DeviceModel, model_key: "air_sensor_001") do
+    nil ->
+      Repo.insert!(%DeviceModel{
+        model_key: "air_sensor_001",
+        description: "Air Quality Sensor",
+        default_frequency: 60,
+        default_fan_speed: nil,
+        capabilities: %{
+          "co2_measurement" => true,
+          "pm25_measurement" => true,
+          "temperature_measurement" => true
+        }
+      })
+
+    existing ->
+      existing
+  end
 
 # Create a sample simulation
 Repo.insert!(%Simulation{
