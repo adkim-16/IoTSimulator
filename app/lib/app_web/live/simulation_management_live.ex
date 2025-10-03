@@ -147,7 +147,7 @@ defmodule AppWeb.SimulationManagementLive do
 
       <%= if @message do %>
         <div style="margin: 8px 0; padding: 8px; border: 1px solid #999; background: #eef;">
-          <span><%= raw(@message) %></span>
+          <span style="color: black;"><%= raw(@message) %></span>
           <button phx-click="clear_message" style="margin-left: 8px;">clear</button>
         </div>
       <% end %>
@@ -181,7 +181,7 @@ defmodule AppWeb.SimulationManagementLive do
               <div style={"padding: 15px; border: 1px solid #ddd; border-radius: 8px; background: #{if AppBackend.RunningSimulations.is_simulation_running?(@current_user.id, simulation.id), do: "#e8f5e8", else: "#f9f9f9"};"}>
                 <div style="display: flex; justify-content: space-between; align-items: center;">
                   <div>
-                    <h4 style="margin: 0;"><%= simulation.name %></h4>
+                    <h4 style="margin: 0; color: black"><%= simulation.name %></h4>
                     <p style="margin: 5px 0; color: #666;">
                       Devices: <%= Simulation.device_count(simulation) %> |
                       Status: <span style={"color: #{if AppBackend.RunningSimulations.is_simulation_running?(@current_user.id, simulation.id), do: "green", else: "gray"};"}><%= if AppBackend.RunningSimulations.is_simulation_running?(@current_user.id, simulation.id), do: "running", else: "stopped" %></span> |
