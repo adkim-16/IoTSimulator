@@ -1,6 +1,10 @@
-<div style="max-width: 400px; margin: 50px auto; padding: 20px; border: 1px solid #ddd; border-radius: 8px;">
-  <h2 style="text-align: center; margin-bottom: 30px;">Login</h2>
-  
+<body style="background: #34393D; font-family: Arial, sans-serif;">
+<div style="max-width: 400px; margin: 50px auto; padding: 20px; border: 1px solid #ddd; border-radius: 8px; background: white; text-align: center;">
+  <a href="/" style="text-decoration:none; font-size: 30px; padding-right: 5px;">📡</a>
+  <h1 style=" margin-bottom: 10px"> High Volume IoT Monitoring + Control </h1>
+  <h2 style=" margin-bottom: 5px;">Welcome</h2>
+  <p style="margin-bottom: 30px; font-weight: lighter;">Sign in to access your simulation</p>
+
   <%= if @flash[:error] do %>
     <div style="background: #fee; color: #c33; padding: 10px; margin-bottom: 20px; border-radius: 4px;">
       <%= @flash[:error] %>
@@ -16,31 +20,43 @@
   <form action="/auth/authenticate" method="post">
     <input type="hidden" name="_csrf_token" value={get_csrf_token()} />
     
-    <div style="margin-bottom: 15px;">
-      <label for="username" style="display: block; margin-bottom: 5px; font-weight: bold;">Username:</label>
+    <div style="position: relative; margin-bottom: 15px;">
+      <img src="/assets/img/user.png" alt="user" 
+            style="position:absolute; left:10px; top:50%; transform:translateY(-50%); width:18px; height:18px; opacity:0.6;">
+     
       <input 
         type="text" 
         id="username" 
         name="username" 
+        placeholder="Enter username"
         required 
-        style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;"
+        style="width: 100%; box-sizing: border-box; padding: 10px 10px 10px 40px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px;"
+        onfocus="this.placeholder=''" onblur="if(this.value==='') {this.placeholder='Enter username'}"
       />
     </div>
     
-    <div style="margin-bottom: 15px;">
-      <label for="password" style="display: block; margin-bottom: 5px; font-weight: bold;">Password:</label>
+    <div style="position: relative; margin-bottom: 15px;">
+      <img src="/assets/img/lock.png" alt="lock"
+            style="position:absolute; left:10px; top:50%; transform:translateY(-50%); width:18px; height:18px; opacity:0.6;">
+      
       <input 
         type="password" 
         id="password" 
         name="password" 
+        placeholder="Enter password"
         required 
-        style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;"
+        style="width: 100%; box-sizing: border-box; padding: 10px 10px 10px 40px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px;"
+        onfocus="this.placeholder=''" onblur="if(this.value==='') {this.placeholder='Enter password'}"
       />
+
+      <img id="toggleEye" src="/assets/img/visible.png" alt="toggle password"
+            style="position:absolute; right:10px; top:50%; transform:translateY(-50%); width:20px; height:20px; opacity:0.6; cursor:pointer;"
+            onclick="togglePassword()">
     </div>
     
     <button 
       type="submit" 
-      style="width: 100%; background: #007bff; color: white; padding: 10px; border: none; border-radius: 4px; cursor: pointer; font-size: 16px;"
+      style="width: 100%; background: #748595; color: white; padding: 10px; border: none; border-radius: 4px; cursor: pointer; font-size: 16px; font-weight: 600;"
     >
       Login
     </button>
@@ -48,3 +64,19 @@
   
   
 </div>
+
+<script>
+    function togglePassword() {
+      const password = document.getElementById("password");
+      const eye = document.getElementById("toggleEye");
+
+      if (password.type === "password") {
+        password.type = "text";
+        eye.src = "/assets/img/hide.png"; // alternate "hidden" icon
+      } else {
+        password.type = "password";
+        eye.src = "/assets/img/visible.png"; // normal eye icon
+      }
+    }
+  </script>
+</body>
