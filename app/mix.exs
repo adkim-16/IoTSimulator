@@ -11,7 +11,35 @@ defmodule AppBackend.MixProject do
       aliases: aliases(),
       deps: deps(),
       compilers: [:phoenix_live_view] ++ Mix.compilers(),
-      listeners: [Phoenix.CodeReloader]
+      listeners: [Phoenix.CodeReloader],
+      esbuild: [
+        version: "0.17.11",
+        default: [
+          args: ~w(
+            js/app.js
+            --bundle
+            --target=es2017
+            --outdir=../priv/static/assets
+            --external:/fonts/*
+            --external:/images/*
+          ),
+          cd: Path.expand("../assets", __DIR__),
+          env: %{"NODE_PATH" => Path.expand("../deps", __DIR__)}
+          # env: %{"NODE_PATH" => Path.expand("../assets/node_modules", __DIR__)}
+        ]
+      ],
+      tailwind: [
+        version: "0.4.0",
+        default: [
+          args: ~w(
+            --config=tailwind.config.js
+            --input=css/app.css
+            --output=#{Path.expand("../priv/static/assets/css/app.css", Path.dirname(__ENV__.file))}
+            --minify
+          ),
+          cd: Path.expand("../assets", __DIR__)
+        ]
+      ]
     ]
   end
 
@@ -58,6 +86,8 @@ defmodule AppBackend.MixProject do
       {:dns_cluster, "~> 0.2.0"},
       {:bandit, "~> 1.5"},
       {:tortoise, "~> 0.10"},
+      {:esbuild, "~> 0.8", runtime: Mix.env() == :dev},
+      {:tailwind, "~> 0.2", runtime: Mix.env() == :dev},
       {:excoveralls, "~> 0.18", only: :test},
       {:meck, "~> 0.9", only: :test}
     ]
@@ -75,12 +105,25 @@ defmodule AppBackend.MixProject do
       "ecto.setup": ["ecto.create", "ecto.migrate", "run priv/repo/seeds.exs"],
       "ecto.reset": ["ecto.drop", "ecto.setup"],
       test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
-      "assets.setup": [],
-      "assets.build": ["compile"],
-      "assets.deploy": [
-        "compile",
-        "phx.digest"
-      ],
+      # "assets.setup": [],
+      # "assets.build": ["compile"],
+      # "assets.deploy": [
+      #   "compile",
+      #   "phx.digest"
+      # ],
+      # "assets.setup": ["cmd --cd assets npm install"],
+      # "assets.build": ["cmd --cd assets npm run deploy"],
+      # "assets.deploy": ["cmd --cd assets npm run deploy", "phx.digest"],
+      "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
+      "assets.build": ["tailwind default", "esbuild default"],
+      "assets.deploy": ["tailwind default --minify", "esbuild default --minify", "phx.digest"],
+      # "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
+      # "assets.build": ["tailwind default", "esbuild default"],
+      # "assets.deploy": [
+      #   "tailwind default --minify",
+      #   "esbuild default --minify",
+      #   "phx.digest"
+      # ],
       precommit: ["compile --warning-as-errors", "deps.unlock --unused", "format", "test"]
     ]
   end

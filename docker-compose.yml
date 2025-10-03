@@ -58,6 +58,12 @@ services:
       MQTT_PORT: 1883
     ports:
       - "4000:4000"
+    volumes:
+      - ./app:/app
+      - deps:/app/deps
+      - build:/app/_build
+      # - /app/priv/static
+    command: mix phx.server
     networks:
       - app-net
       - mqtt-net
@@ -65,6 +71,8 @@ services:
 volumes:
   mosquitto_data:
   pgdata:
+  deps:  
+  build:  
 
 networks:
   mqtt-net:

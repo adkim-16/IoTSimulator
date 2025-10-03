@@ -30,4 +30,12 @@ defmodule AppWeb.AuthPlug do
     |> redirect(to: "/login")
     |> halt()
   end
+
+  # Helper function to get current user from session
+  def get_current_user(session) do
+    case session["user_id"] do
+      nil -> nil
+      user_id -> AppBackend.Accounts.get_user!(user_id)
+    end
+  end
 end
