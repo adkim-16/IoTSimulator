@@ -1,4 +1,4 @@
-defmodule IotSimulator.MQTTSubscriberHandler do
+defmodule IotSimulator.DataSubscriberHandler do
   @moduledoc """
     Implements the Tortoise.Handler behaviour for handling MQTT messages
     Receives and logs messages from the MQTT broker

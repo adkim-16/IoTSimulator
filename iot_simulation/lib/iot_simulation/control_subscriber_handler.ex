@@ -68,6 +68,7 @@ defmodule IotSimulator.ControlSubscriberHandler do
     Logger.info(
       "[Control Subscriber] Subscription status: #{inspect(status)} for topic: #{inspect(topic_filter)}"
     )
+
     {:ok, state}
   end
 

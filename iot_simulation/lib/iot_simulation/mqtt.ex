@@ -19,6 +19,7 @@ defmodule IotSimulator.MQTT do
   @impl true
   def init(_) do
     client_id = "iot_simulator_publisher_#{UUID.uuid4()}"
+
     {:ok, _pid} =
       Tortoise.Connection.start_link(
         client_id: client_id,

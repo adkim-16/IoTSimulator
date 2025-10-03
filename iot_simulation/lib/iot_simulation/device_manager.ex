@@ -13,11 +13,12 @@ defmodule IotSimulator.DeviceManager do
 
   def init(_) do
     # Start with 0 devices, let MQTT control the count
-    {:ok, %{
-      device_count: 0,
-      next_device_id: 1,
-      devices: %{}
-    }}
+    {:ok,
+     %{
+       device_count: 0,
+       next_device_id: 1,
+       devices: %{}
+     }}
   end
 
   @doc """
@@ -49,17 +50,18 @@ defmodule IotSimulator.DeviceManager do
     end)
 
     # Start new devices
-    new_devices = if count > 0 do
-      start_devices(1, count, %{})
-    else
-      %{}
-    end
+    new_devices =
+      if count > 0 do
+        start_devices(1, count, %{})
+      else
+        %{}
+      end
 
     new_state = %{
-      state |
-      device_count: count,
-      next_device_id: count + 1,
-      devices: new_devices
+      state
+      | device_count: count,
+        next_device_id: count + 1,
+        devices: new_devices
     }
 
     Logger.info("Set device count to #{count}")
@@ -73,15 +75,16 @@ defmodule IotSimulator.DeviceManager do
 
   @impl true
   def handle_call(:device_status, _from, state) do
-    device_info = Enum.map(state.devices, fn {id, {_pid, info}} ->
-      %{
-        id: id,
-        status: "online",
-        last_seen: info.last_seen,
-        device_type: info.device_type,
-        location: info.location
-      }
-    end)
+    device_info =
+      Enum.map(state.devices, fn {id, {_pid, info}} ->
+        %{
+          id: id,
+          status: "online",
+          last_seen: info.last_seen,
+          device_type: info.device_type,
+          location: info.location
+        }
+      end)
 
     {:reply, device_info, state}
   end
@@ -95,7 +98,9 @@ defmodule IotSimulator.DeviceManager do
             device_type: Enum.random(["sensor_node", "gateway", "actuator"]),
             location: generate_location()
           }
+
           Map.put(acc, id, {pid, device_info})
+
         {:error, reason} ->
           Logger.error("Failed to start device #{id}: #{inspect(reason)}")
           acc
@@ -107,10 +112,17 @@ defmodule IotSimulator.DeviceManager do
 
   defp generate_location do
     locations = [
-      "Building A - Floor 1", "Building A - Floor 2", "Building A - Floor 3",
-      "Building B - Lab 101", "Building B - Lab 102", "Building B - Lab 103",
-      "Outdoor - Parking Lot", "Outdoor - Garden", "Outdoor - Rooftop"
+      "Building A - Floor 1",
+      "Building A - Floor 2",
+      "Building A - Floor 3",
+      "Building B - Lab 101",
+      "Building B - Lab 102",
+      "Building B - Lab 103",
+      "Outdoor - Parking Lot",
+      "Outdoor - Garden",
+      "Outdoor - Rooftop"
     ]
+
     Enum.random(locations)
   end
 end

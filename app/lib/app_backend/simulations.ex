@@ -8,13 +8,12 @@ defmodule AppBackend.Simulations do
   alias AppBackend.Repo
   alias AppBackend.Simulations.Simulation
   alias AppBackend.DockerManager
-  alias AppBackend.PubSub
 
   @doc """
     Starts a simulation (if not already running).
   """
   def start_simulation(simulation_id) do
-    if DockerManager.is_simulation_running?(simulation_id) do
+    if DockerManager.simulation_running?(simulation_id) do
       {:error, :already_running}
     else
       DockerManager.start_simulation_container(simulation_id)
@@ -25,7 +24,7 @@ defmodule AppBackend.Simulations do
     Stops a simulation (if it's running).
   """
   def stop_simulation(simulation_id) do
-    if DockerManager.is_simulation_running?(simulation_id) do
+    if DockerManager.simulation_running?(simulation_id) do
       DockerManager.stop_simulation_container(simulation_id)
     else
       {:error, :not_running}

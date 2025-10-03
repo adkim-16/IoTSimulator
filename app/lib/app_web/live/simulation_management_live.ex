@@ -66,11 +66,24 @@ defmodule AppWeb.SimulationManagementLive do
       simulation ->
         case DockerManager.start_simulation_container(simulation.id) do
           {:ok, _container_name} ->
-            {:noreply,
-            assign(socket,
-              message: "Starting simulation...",
-              starting_simulation_id: simulation.id
-            )}
+            # After container starts, send device count via MQTT
+            device_count = Simulation.device_count(simulation)
+
+            case AppBackend.MQTT.Publisher.set_device_count(simulation.id, device_count) do
+              {:ok, _ref} ->
+                {:noreply,
+                assign(socket,
+                  message: "Simulation started and device count sent",
+                  starting_simulation_id: simulation.id
+                )}
+
+              {:error, reason} ->
+                {:noreply,
+                assign(socket,
+                  message: "Started container but failed to set device count: #{inspect(reason)}",
+                  starting_simulation_id: simulation.id
+                )}
+            end
 
           {:error, output} ->
             {:noreply,
@@ -103,20 +116,6 @@ defmodule AppWeb.SimulationManagementLive do
             )}
         end
     end
-  end
-
-   @impl true
-  def handle_info({:simulation_status_changed, simulation_id, status}, socket) do
-    updated_simulations =
-      Enum.map(socket.assigns.simulations, fn sim ->
-        if sim.id == simulation_id do
-          AppBackend.Simulations.get_simulation(sim.id)
-        else
-          sim
-        end
-      end)
-
-    {:noreply, assign(socket, simulations: updated_simulations, message: nil)}
   end
 
   @impl true
@@ -160,6 +159,20 @@ defmodule AppWeb.SimulationManagementLive do
 
   defp simulation_running?(simulation) do
     DockerManager.simulation_running?(simulation.id)
+  end
+
+  @impl true
+  def handle_info({:simulation_status_changed, simulation_id, _status}, socket) do
+    updated_simulations =
+      Enum.map(socket.assigns.simulations, fn sim ->
+        if sim.id == simulation_id do
+          AppBackend.Simulations.get_simulation(sim.id)
+        else
+          sim
+        end
+      end)
+
+    {:noreply, assign(socket, simulations: updated_simulations, message: nil)}
   end
 
   @impl true

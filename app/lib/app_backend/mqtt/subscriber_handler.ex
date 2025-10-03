@@ -1,6 +1,7 @@
-defmodule AppBackend.MQTTSubscriberHandler do
+defmodule AppBackend.MQTT.SubscriberHandler do
   @moduledoc """
-    Handles MQTT status messages from IoT simulation
+  Handles MQTT status messages from IoT simulations,
+  supporting dynamic simulation IDs in topics.
   """
 
   @behaviour Tortoise.Handler
@@ -12,8 +13,9 @@ defmodule AppBackend.MQTTSubscriberHandler do
     {:ok, %{}}
   end
 
+  # Match topics like ["iot", "status", "device_count", simulation_id]
   @impl true
-  def handle_message(["iot", "status", "device_count"], payload, state) do
+  def handle_message(["iot", "status", "device_count", _simulation_id], payload, state) do
     Logger.info("[MQTT Subscriber] Received status message: #{payload}")
 
     case Jason.decode(payload) do
@@ -45,14 +47,14 @@ defmodule AppBackend.MQTTSubscriberHandler do
     {:ok, state}
   end
 
+  # Match topics like ["iot", "devices", simulation_id]
   @impl true
-  def handle_message(["iot", "devices"], payload, state) do
+  def handle_message(["iot", "devices", _simulation_id], payload, state) do
     Logger.info("[MQTT Subscriber] Telemetry: #{payload}")
 
     entry =
       case Jason.decode(payload) do
         {:ok, map} when is_map(map) ->
-          # Ensure the entry has proper format with id and value
           ensure_device_entry_format(map)
 
         _ ->
@@ -68,6 +70,7 @@ defmodule AppBackend.MQTTSubscriberHandler do
     {:ok, state}
   end
 
+  # Fallback handler for other topics
   @impl true
   def handle_message(topic, payload, state) do
     Logger.info("[MQTT Subscriber] Received message on topic #{inspect(topic)}: #{payload}")
@@ -95,9 +98,8 @@ defmodule AppBackend.MQTTSubscriberHandler do
     {:ok, state}
   end
 
-  # Helper function to ensure device entry has proper format
+  # Helper to ensure device entry has proper format
   defp ensure_device_entry_format(map) do
-    # Ensure we have id and value fields
     id = map["id"] || map[:id] || "unknown"
     value = map["value"] || map[:value] || "unknown"
 
@@ -106,7 +108,6 @@ defmodule AppBackend.MQTTSubscriberHandler do
       "value" => to_string(value),
       "timestamp" => System.system_time(:millisecond)
     }
-    # Keep any additional fields from the original map
     |> Map.merge(map)
   end
 end

@@ -16,10 +16,13 @@ defmodule IotSimulator.ControlSubscriber do
         client_id: "iot_simulator_control_#{System.get_env("SIMULATION_ID")}",
         server: {Tortoise.Transport.Tcp, host: mqtt_host(), port: mqtt_port()},
         handler: {IotSimulator.ControlSubscriberHandler, []},
-        subscriptions: [{"iot/control/device_count/#{System.get_env("SIMULATION_ID")}", 1}]
+        subscriptions: [{IotSimulator.TopicManager.device_control_topic(), 1}]
       )
 
-    Logger.info("Control Subscriber started, listening to iot/control/device_count/#{System.get_env("SIMULATION_ID")}")
+    Logger.info(
+      "Control Subscriber started, listening to #{IotSimulator.TopicManager.device_control_topic()} at #{DateTime.utc_now() |> DateTime.to_iso8601()}"
+    )
+
     {:ok, %{}}
   end
 
@@ -27,19 +30,27 @@ defmodule IotSimulator.ControlSubscriber do
     Publish device count status back to backend
   """
   def publish_device_count_status(count) do
-    payload = Jason.encode!(%{
-      current_count: count,
-      timestamp: DateTime.utc_now() |> DateTime.to_iso8601(),
-      status: "updated"
-    })
+    payload =
+      Jason.encode!(%{
+        current_count: count,
+        timestamp: DateTime.utc_now() |> DateTime.to_iso8601(),
+        status: "updated"
+      })
 
-    case Tortoise.publish("iot_simulator_control_#{System.get_env("SIMULATION_ID")}", "iot/status/device_count/#{System.get_env("SIMULATION_ID")}", payload, qos: 1) do
+    case Tortoise.publish(
+           "iot_simulator_control_#{System.get_env("SIMULATION_ID")}",
+           IotSimulator.TopicManager.device_status_topic(),
+           payload,
+           qos: 1
+         ) do
       :ok ->
         Logger.info("Published device count status: #{count}")
         {:ok, :published}
+
       {:ok, _ref} ->
         Logger.info("Published device count status: #{count}")
         {:ok, :published}
+
       {:error, reason} ->
         Logger.error("Failed to publish device count status: #{inspect(reason)}")
         {:error, reason}

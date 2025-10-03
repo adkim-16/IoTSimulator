@@ -5,8 +5,7 @@ defmodule AppBackend.DockerManager do
 
   require Logger
 
-  @docker_socket "/var/run/docker.sock"
-  @default_network "mqtt-net"
+  @default_network "mh-net"
   @image_name "iot-simulation"
 
   # Generate container name from user ID or simulation ID
@@ -43,8 +42,8 @@ defmodule AppBackend.DockerManager do
     if status == 0 do
       Logger.info("Started container #{name}: #{output}")
 
-      AppBackend.PubSub.broadcast(
-        App.PubSub,
+      Phoenix.PubSub.broadcast(
+        AppBackend.PubSub,
         "simulations",
         {:simulation_status_changed, simulation_id, :started}
       )
@@ -66,15 +65,15 @@ defmodule AppBackend.DockerManager do
     if status == 0 do
       Logger.info("Stopped and removed container #{name}")
 
-      AppBackend.PubSub.broadcast(
-        App.PubSub,
+      Phoenix.PubSub.broadcast(
+        AppBackend.PubSub,
         "simulations",
         {:simulation_status_changed, simulation_id, :stopped}
       )
 
       :ok
     else
-      Logger.warn("Failed to stop/remove container #{name}: #{output}")
+      Logger.warning("Failed to stop/remove container #{name}: #{output}")
       {:error, output}
     end
   end
@@ -91,7 +90,9 @@ defmodule AppBackend.DockerManager do
     String.trim(output) != ""
   end
 
-  @doc """
+
+  """
+  doc """
   List all running simulation containers (for admin use).
   """
   """

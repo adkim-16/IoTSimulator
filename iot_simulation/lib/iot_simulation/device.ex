@@ -7,7 +7,6 @@ defmodule IotSimulator.Device do
   use GenServer
   require Logger
 
-  @mqtt_topic "iot/devices"
   @min_interval 10_000
   @max_interval 30_000
 
@@ -50,7 +49,7 @@ defmodule IotSimulator.Device do
     payload = Jason.encode!(%{id: state.id, value: value})
 
     ## Publish the data to the MQTT topic
-    IotSimulator.MQTT.publish(@mqtt_topic, payload)
+    IotSimulator.MQTT.publish(IotSimulator.TopicManager.device_data_topic(), payload)
     Logger.info("[Device #{state.id}] Sent: #{payload}")
 
     ## Reschedule the next data send

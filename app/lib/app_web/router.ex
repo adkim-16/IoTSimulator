@@ -31,4 +31,13 @@ defmodule AppWeb.Router do
     live "/simulations", SimulationManagementLive
     live "/simulations/:sim/devices", DeviceControlLive
   end
+
+  scope "/", AppWeb do
+    pipe_through [:browser, :auth]
+
+    # Example REST API routes for device control
+    post "/simulations/:sim_id/devices/set_count", DeviceController, :set_device_count
+    get  "/simulations/:sim_id/devices/get_count", DeviceController, :get_device_count
+    get  "/simulations/:sim_id/devices/status",    DeviceController, :get_device_status
+  end
 end

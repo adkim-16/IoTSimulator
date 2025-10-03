@@ -6,8 +6,6 @@ defmodule AppBackend.Accounts.User do
     field :username, :string
     field :password_hash, :string
     field :password, :string, virtual: true
-
-    has_many :simulations, AppBackend.Simulations.Simulation, foreign_key: :created_by
   end
 
   def changeset(user, attrs) do

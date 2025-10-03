@@ -31,7 +31,7 @@ defmodule IotSimulator.Application do
       {Registry, keys: :unique, name: IotSimulator.DeviceRegistry},
       IotSimulator.DeviceManager,
       IotSimulator.MQTT,
-      IotSimulator.Subscriber,
+      IotSimulator.DataSubscriber,
       IotSimulator.ControlSubscriber
     ]
 
@@ -44,6 +44,7 @@ defmodule IotSimulator.Application do
     Now controlled via MQTT, so start with 0
   """
   defp get_num_devices do
-    0  # Start with 0 devices, let MQTT control the count
+    # Start with 0 devices, let MQTT control the count
+    0
   end
 end
