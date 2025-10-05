@@ -166,7 +166,7 @@ defmodule AppWeb.SimulationManagementLive do
       :ok ->
         {:noreply,
         assign(socket,
-          message: "Stopping simulation..." # Status will be cleared by PubSub
+          message: "Stopping simulation..."
         )}
 
       {:error, output} ->
