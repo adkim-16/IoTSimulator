@@ -1,6 +1,15 @@
 defmodule AppBackend.Application do
+  @moduledoc """
+  The main application module that starts the supervision tree
+  and initializes core components like the database repository,
+  telemetry, MQTT client, and web endpoint
+  """
+
   use Application
 
+  @doc """
+  Starts the application and its supervision tree
+  """
   @impl true
   def start(_type, _args) do
     children = [
@@ -16,6 +25,9 @@ defmodule AppBackend.Application do
     Supervisor.start_link(children, opts)
   end
 
+  @doc """
+  Handles configuration changes at runtime
+  """
   @impl true
   def config_change(changed, _new, removed) do
     AppWeb.Endpoint.config_change(changed, removed)

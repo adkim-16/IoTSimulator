@@ -1,4 +1,4 @@
-defmodule IotSimulator.DataSubscriber do
+defmodule IotSimulator.MQTT.Subscriber do
   @moduledoc """
     MQTT Subscriber module using Tortoise library
     Connects to the MQTT broker and subscribes to the topic for receiving messages and logging
@@ -18,17 +18,27 @@ defmodule IotSimulator.DataSubscriber do
   """
   @impl true
   def init(_) do
-    client_id = "iot_simulator_control_#{UUID.uuid4()}"
+    client_id = "iot_simulator_subscriber_#{simulation_id()}"
 
     {:ok, _pid} =
       Tortoise.Connection.start_link(
         client_id: client_id,
         server: {Tortoise.Transport.Tcp, host: mqtt_host(), port: mqtt_port()},
-        handler: {IotSimulator.DataSubscriberHandler, []},
-        subscriptions: [{IotSimulator.TopicManager.device_data_topic(), 0}]
+        handler: {IotSimulator.MQTT.SubscriberHandler, []},
+        subscriptions: [
+          {IotSimulator.MQTT.TopicManager.simulation_data_topic(), 0},
+          {IotSimulator.MQTT.TopicManager.simulation_config_topic(), 1}
+        ]
       )
 
     {:ok, %{}}
+  end
+
+  @doc """
+    Retrieves the simulation ID from environment variables
+  """
+  defp simulation_id do
+    System.get_env("SIMULATION_ID")
   end
 
   @doc """

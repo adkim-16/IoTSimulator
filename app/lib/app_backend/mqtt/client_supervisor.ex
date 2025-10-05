@@ -5,10 +5,16 @@ defmodule AppBackend.MQTT.ClientSupervisor do
 
   use Supervisor
 
+  @doc """
+  Starts the ClientSupervisor and its children
+  """
   def start_link(init_arg) do
     Supervisor.start_link(__MODULE__, init_arg, name: __MODULE__)
   end
 
+  @doc """
+  Initializes the supervisor with MQTT publisher and subscriber clients
+  """
   @impl true
   def init(_init_arg) do
     children = [

@@ -7,16 +7,21 @@ defmodule AppBackend.MQTT.SubscriberHandler do
   @behaviour Tortoise.Handler
   require Logger
 
+  @doc """
+  Initializes the MQTT subscriber handler with given options
+  """
   @impl true
   def init(opts) do
     Logger.info("[MQTT Subscriber Handler] Initialized with opts: #{inspect(opts)}")
     {:ok, %{}}
   end
 
-  # Match topics like ["iot", "status", "device_count", simulation_id]
+  @doc """
+  Handles the incoming simulation configuration
+  """
   @impl true
-  def handle_message(["iot", "status", "device_count", _simulation_id], payload, state) do
-    Logger.info("[MQTT Subscriber] Received status message: #{payload}")
+  def handle_message(["iot", "status", "config", simulation_id], payload, state) do
+    Logger.info("[MQTT Subscriber] Received status message from simulation_#{simulation_id}: #{payload}")
 
     case Jason.decode(payload) do
       {:ok, %{"current_count" => count, "status" => "updated"}} ->
@@ -24,8 +29,8 @@ defmodule AppBackend.MQTT.SubscriberHandler do
 
         Phoenix.PubSub.broadcast(
           AppBackend.PubSub,
-          "device_updates",
-          {:device_count_updated, count}
+          "device_updates:#{simulation_id}",
+          {:device_count_updated, simulation_id, count}
         )
 
       {:ok, %{"current_count" => count}} ->
@@ -33,8 +38,8 @@ defmodule AppBackend.MQTT.SubscriberHandler do
 
         Phoenix.PubSub.broadcast(
           AppBackend.PubSub,
-          "device_updates",
-          {:device_count_updated, count}
+          "device_updates:#{simulation_id}",
+          {:device_count_updated, simulation_id, count}
         )
 
       {:ok, data} ->
@@ -47,10 +52,12 @@ defmodule AppBackend.MQTT.SubscriberHandler do
     {:ok, state}
   end
 
-  # Match topics like ["iot", "devices", simulation_id]
+  @doc """
+  Handles incoming telemetry data from devices in simulations
+  """
   @impl true
-  def handle_message(["iot", "devices", _simulation_id], payload, state) do
-    Logger.info("[MQTT Subscriber] Telemetry: #{payload}")
+  def handle_message(["iot", "devices", simulation_id], payload, state) do
+    Logger.info("[MQTT Subscriber] Telemetry from simulation_#{simulation_id}: #{payload}")
 
     entry =
       case Jason.decode(payload) do
@@ -65,24 +72,41 @@ defmodule AppBackend.MQTT.SubscriberHandler do
           }
       end
 
-    Logger.info("[MQTT Subscriber] Broadcasting device status: #{inspect(entry)}")
-    Phoenix.PubSub.broadcast(AppBackend.PubSub, "device_updates", {:device_status_append, entry})
+    # Attach simulation_id to the entry for filtering
+    entry = Map.put(entry, "simulation_id", simulation_id)
+
+    Logger.info("[MQTT Subscriber] Broadcasting device status in simulation_#{simulation_id}: #{inspect(entry)}")
+
+    Phoenix.PubSub.broadcast(
+      AppBackend.PubSub,
+      "device_updates:#{simulation_id}",
+      {:device_status_append, entry}
+    )
+
     {:ok, state}
   end
 
-  # Fallback handler for other topics
+  @doc """
+  Fallback handler for other topics
+  """
   @impl true
   def handle_message(topic, payload, state) do
     Logger.info("[MQTT Subscriber] Received message on topic #{inspect(topic)}: #{payload}")
     {:ok, state}
   end
 
+  @doc """
+  Handles connection status changes
+  """
   @impl true
   def connection(status, state) do
     Logger.info("[MQTT Subscriber] Connection status: #{inspect(status)}")
     {:ok, state}
   end
 
+  @doc """
+  Handles subscription acknowledgments
+  """
   @impl true
   def subscription(status, topic_filter, state) do
     Logger.info(
@@ -92,13 +116,18 @@ defmodule AppBackend.MQTT.SubscriberHandler do
     {:ok, state}
   end
 
+  @doc """
+  Handles unsubscription acknowledgments
+  """
   @impl true
   def terminate(reason, state) do
     Logger.info("[MQTT Subscriber] Terminating due to: #{inspect(reason)}")
     {:ok, state}
   end
 
-  # Helper to ensure device entry has proper format
+  @doc """
+  Helper to ensure device entry has proper format
+  """
   defp ensure_device_entry_format(map) do
     id = map["id"] || map[:id] || "unknown"
     value = map["value"] || map[:value] || "unknown"

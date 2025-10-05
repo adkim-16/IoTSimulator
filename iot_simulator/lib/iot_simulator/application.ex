@@ -30,9 +30,7 @@ defmodule IotSimulator.Application do
     children = [
       {Registry, keys: :unique, name: IotSimulator.DeviceRegistry},
       IotSimulator.DeviceManager,
-      IotSimulator.MQTT,
-      IotSimulator.DataSubscriber,
-      IotSimulator.ControlSubscriber
+      IotSimulator.MQTT.ClientSupervisor
     ]
 
     opts = [strategy: :one_for_one, name: IotSimulator.Supervisor]

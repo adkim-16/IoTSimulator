@@ -45,7 +45,7 @@ services:
   # Build-only target for IoT Simulation image
   simulation-builder:
     build:
-      context: ./iot_simulation
+      context: ./iot_simulator
     image: iot-simulation
     profiles:
       - build-only

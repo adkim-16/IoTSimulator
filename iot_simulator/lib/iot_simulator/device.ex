@@ -49,7 +49,7 @@ defmodule IotSimulator.Device do
     payload = Jason.encode!(%{id: state.id, value: value})
 
     ## Publish the data to the MQTT topic
-    IotSimulator.MQTT.publish(IotSimulator.TopicManager.device_data_topic(), payload)
+    IotSimulator.MQTT.Publisher.publish(IotSimulator.MQTT.TopicManager.simulation_data_topic(), payload)
     Logger.info("[Device #{state.id}] Sent: #{payload}")
 
     ## Reschedule the next data send

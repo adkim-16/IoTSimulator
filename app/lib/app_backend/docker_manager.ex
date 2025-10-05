@@ -1,6 +1,6 @@
 defmodule AppBackend.DockerManager do
   @moduledoc """
-  Manages Docker containers for IoT simulations.
+  Manages Docker containers for IoT simulations
   """
 
   require Logger
@@ -8,12 +8,14 @@ defmodule AppBackend.DockerManager do
   @default_network "mh-net"
   @image_name "iot-simulation"
 
-  # Generate container name from user ID or simulation ID
+  @doc """
+  Generate container name from user ID or simulation ID
+  """
   def container_name(simulation_id),
     do: "simulation_#{simulation_id}"
 
   @doc """
-  Starts a simulation container with a unique name.
+  Starts a simulation container with a unique name
   """
   def start_simulation_container(simulation_id) do
     name = container_name(simulation_id)
@@ -56,7 +58,7 @@ defmodule AppBackend.DockerManager do
   end
 
   @doc """
-  Stops and removes a simulation container.
+  Stops and removes a simulation container
   """
   def stop_simulation_container(simulation_id) do
     name = container_name(simulation_id)
@@ -79,7 +81,7 @@ defmodule AppBackend.DockerManager do
   end
 
   @doc """
-  Checks if a simulation container is currently running.
+  Checks if a simulation container is currently running
   """
   def simulation_running?(simulation_id) do
     name = container_name(simulation_id)
@@ -89,21 +91,4 @@ defmodule AppBackend.DockerManager do
 
     String.trim(output) != ""
   end
-
-
-  """
-  doc """
-  List all running simulation containers (for admin use).
-  """
-  """
-  def list_running_simulations do
-    {output, _status} =
-      System.cmd("docker", ["ps", "--filter", "name=simulation_", "--format", "{{.Names}}"],
-        stderr_to_stdout: true
-      )
-
-    output
-    |> String.split("\n", trim: true)
-  end
-  """
 end

@@ -3,7 +3,24 @@ defmodule AppBackend.MQTT.TopicManager do
   Central module for managing MQTT topic naming with simulation isolation.
   """
 
-  def device_data_topic(simulation_id), do: "iot/devices/#{simulation_id}"
-  def device_control_topic(simulation_id), do: "iot/control/device_count/#{simulation_id}"
-  def device_status_topic(simulation_id), do: "iot/status/device_count/#{simulation_id}"
+  @doc """
+  Topic for device data messages
+  """
+  def simulation_data_topic(simulation_id) do
+    "iot/devices/#{simulation_id}"
+  end
+
+  @doc """
+  Topic for simulation configuration commands
+  """
+  def simulation_config_topic(simulation_id) do
+    "iot/control/config/#{simulation_id}"
+  end
+
+  @doc """
+  Topic for simulation configuration status updates
+  """
+  def simulation_config_status_topic(simulation_id) do
+    "iot/status/config/#{simulation_id}"
+  end
 end

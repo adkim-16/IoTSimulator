@@ -1,6 +1,6 @@
 defmodule AppBackend.Simulations do
   @moduledoc """
-    The Simulations context for managing simulation state.
+  The Simulations context for managing simulation state
   """
 
   import Ecto.Query, warn: false
@@ -10,7 +10,7 @@ defmodule AppBackend.Simulations do
   alias AppBackend.DockerManager
 
   @doc """
-    Starts a simulation (if not already running).
+  Starts a simulation (if not already running)
   """
   def start_simulation(simulation_id) do
     if DockerManager.simulation_running?(simulation_id) do
@@ -21,7 +21,7 @@ defmodule AppBackend.Simulations do
   end
 
   @doc """
-    Stops a simulation (if it's running).
+  Stops a simulation (if it's running)
   """
   def stop_simulation(simulation_id) do
     if DockerManager.simulation_running?(simulation_id) do
@@ -32,21 +32,21 @@ defmodule AppBackend.Simulations do
   end
 
   @doc """
-    Gets all simulations for a user.
+  Gets all simulations for a user
   """
   def list_simulations() do
     Repo.all(Simulation)
   end
 
   @doc """
-    Gets a specific simulation by ID for a user.
+  Gets a specific simulation by ID for a user
   """
   def get_simulation(simulation_id) do
     Repo.get_by(Simulation, id: simulation_id)
   end
 
   @doc """
-    Creates a new simulation.
+  Creates a new simulation
   """
   def create_simulation(attrs) do
     %Simulation{}
@@ -55,7 +55,7 @@ defmodule AppBackend.Simulations do
   end
 
   @doc """
-    Updates a simulation.
+  Updates a simulation
   """
   def update_simulation(simulation_id, attrs) do
     case get_simulation(simulation_id) do
@@ -70,7 +70,7 @@ defmodule AppBackend.Simulations do
   end
 
   @doc """
-    Deletes a simulation.
+  Deletes a simulation
   """
   def delete_simulation(simulation_id) do
     case get_simulation(simulation_id) do

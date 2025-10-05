@@ -64,33 +64,9 @@ defmodule AppWeb.SimulationManagementLive do
         {:noreply, assign(socket, message: "Simulation not found")}
 
       simulation ->
-        case DockerManager.start_simulation_container(simulation.id) do
-          {:ok, _container_name} ->
-            # After container starts, send device count via MQTT
-            device_count = Simulation.device_count(simulation)
-
-            case AppBackend.MQTT.Publisher.set_device_count(simulation.id, device_count) do
-              {:ok, _ref} ->
-                {:noreply,
-                assign(socket,
-                  message: "Simulation started and device count sent",
-                  starting_simulation_id: simulation.id
-                )}
-
-              {:error, reason} ->
-                {:noreply,
-                assign(socket,
-                  message: "Started container but failed to set device count: #{inspect(reason)}",
-                  starting_simulation_id: simulation.id
-                )}
-            end
-
-          {:error, output} ->
-            {:noreply,
-            assign(socket,
-              message: "Failed to start simulation container: #{output}"
-            )}
-        end
+        socket = assign(socket, starting_simulation_id: simulation.id)
+        send(self(), {:start_simulation, simulation})
+        {:noreply, socket}
     end
   end
 
@@ -101,20 +77,9 @@ defmodule AppWeb.SimulationManagementLive do
         {:noreply, assign(socket, message: "Simulation not found")}
 
       simulation ->
-        case DockerManager.stop_simulation_container(simulation.id) do
-          :ok ->
-            {:noreply,
-            assign(socket,
-              message: "Stopping simulation...",
-              stopping_simulation_id: simulation.id
-            )}
-
-          {:error, output} ->
-            {:noreply,
-            assign(socket,
-              message: "Failed to stop container: #{output}"
-            )}
-        end
+        socket = assign(socket, stopping_simulation_id: simulation.id)
+        send(self(), {:stop_simulation, simulation})
+        {:noreply, socket}
     end
   end
 
@@ -162,6 +127,58 @@ defmodule AppWeb.SimulationManagementLive do
   end
 
   @impl true
+  def handle_info({:start_simulation, simulation}, socket) do
+    case DockerManager.start_simulation_container(simulation.id) do
+      {:ok, _container_name} ->
+        device_count = Simulation.device_count(simulation)
+
+        Tortoise.Connection.subscribe("app_backend_subscriber", [
+          {AppBackend.MQTT.TopicManager.simulation_data_topic(simulation.id), 0},
+          {AppBackend.MQTT.TopicManager.simulation_config_status_topic(simulation.id), 1}
+        ])
+
+        case AppBackend.MQTT.Publisher.set_device_count(simulation.id, device_count) do
+          {:ok, _ref} ->
+            {:noreply,
+            assign(socket,
+              message: "Simulation started and device count sent"
+            )}
+
+          {:error, reason} ->
+            {:noreply,
+            assign(socket,
+              message: "Started container but failed to set device count: #{inspect(reason)}"
+            )}
+        end
+
+      {:error, output} ->
+        {:noreply,
+        assign(socket,
+          message: "Failed to start simulation container: #{output}",
+          starting_simulation_id: nil
+        )}
+    end
+  end
+
+  @impl true
+  def handle_info({:stop_simulation, simulation}, socket) do
+    case DockerManager.stop_simulation_container(simulation.id) do
+      :ok ->
+        {:noreply,
+        assign(socket,
+          message: "Stopping simulation..." # Status will be cleared by PubSub
+        )}
+
+      {:error, output} ->
+        {:noreply,
+        assign(socket,
+          message: "Failed to stop container: #{output}",
+          stopping_simulation_id: nil
+        )}
+    end
+  end
+
+  @impl true
   def handle_info({:simulation_status_changed, simulation_id, _status}, socket) do
     updated_simulations =
       Enum.map(socket.assigns.simulations, fn sim ->
@@ -172,7 +189,16 @@ defmodule AppWeb.SimulationManagementLive do
         end
       end)
 
-    {:noreply, assign(socket, simulations: updated_simulations, message: nil)}
+    is_starting = socket.assigns.starting_simulation_id == simulation_id
+    is_stopping = socket.assigns.stopping_simulation_id == simulation_id
+
+    {:noreply,
+    assign(socket,
+      simulations: updated_simulations,
+      message: nil,
+      starting_simulation_id: if(is_starting, do: nil, else: socket.assigns.starting_simulation_id),
+      stopping_simulation_id: if(is_stopping, do: nil, else: socket.assigns.stopping_simulation_id)
+    )}
   end
 
   @impl true
