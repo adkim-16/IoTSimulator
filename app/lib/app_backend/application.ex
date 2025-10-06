@@ -1,12 +1,15 @@
 defmodule AppBackend.Application do
-  # See https://hexdocs.pm/elixir/Application.html
-  # for more information on OTP Applications
-  @moduledoc false
-
+  @moduledoc """
+  The main application module that starts the supervision tree
+  and initializes core components like the database repository,
+  telemetry, MQTT client, and web endpoint
+  """
 
   use Application
 
-
+  @doc """
+  Starts the application and its supervision tree
+  """
   @impl true
   def start(_type, _args) do
     children = [
@@ -14,23 +17,17 @@ defmodule AppBackend.Application do
       AppBackend.Repo,
       {DNSCluster, query: Application.get_env(:app_backend, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: AppBackend.PubSub},
-      # Re-enable MQTT now that authentication is working
-      AppBackend.MQTTPublisher,
-      AppBackend.MQTTSubscriber,
-      AppBackend.RunningSimulations,
+      AppBackend.MQTT.ClientSupervisor,
       AppWeb.Endpoint
     ]
 
-
-    # See https://hexdocs.pm/elixir/Supervisor.html
-    # for other strategies and supported options
     opts = [strategy: :one_for_one, name: AppBackend.Supervisor]
     Supervisor.start_link(children, opts)
   end
 
-
-  # Tell Phoenix to update the endpoint configuration
-  # whenever the application is updated.
+  @doc """
+  Handles configuration changes at runtime
+  """
   @impl true
   def config_change(changed, _new, removed) do
     AppWeb.Endpoint.config_change(changed, removed)

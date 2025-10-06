@@ -29,7 +29,9 @@
 # EXPOSE 4000
 # CMD ["mix", "phx.server"]
 FROM elixir:1.15-alpine
-RUN apk add --no-cache build-base git openssl inotify-tools
+RUN apk add --no-cache build-base npm git openssl inotify-tools
+RUN apk add --no-cache docker-cli
+
 WORKDIR /app
 COPY mix.exs mix.lock ./
 
@@ -43,4 +45,4 @@ RUN mix assets.setup
 RUN mix assets.deploy
 
 EXPOSE 4000
-CMD ["sh", "-c", "mix ecto.create && mix ecto.migrate && mix run priv/repo/seeds.exs && mix phx.server"]
+CMD ["sh", "-c", "mix ecto.drop && mix ecto.create && mix ecto.migrate && mix run priv/repo/seeds.exs && mix phx.server"]

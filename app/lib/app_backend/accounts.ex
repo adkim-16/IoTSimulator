@@ -1,6 +1,6 @@
 defmodule AppBackend.Accounts do
   @moduledoc """
-  The Accounts context for user authentication.
+  The Accounts context for user authentication
   """
 
   import Ecto.Query, warn: false
@@ -8,12 +8,8 @@ defmodule AppBackend.Accounts do
   alias AppBackend.Accounts.User
 
   @doc """
-  Authenticates a user with username and password.
+  Authenticates a user with username and password
   """
-  def authenticate_user(username, password) when is_nil(username) do
-    {:error, :invalid_credentials}
-  end
-
   def authenticate_user(username, password) do
     user = Repo.get_by(User, username: username)
 
@@ -21,6 +17,7 @@ defmodule AppBackend.Accounts do
       nil ->
         # User not found
         {:error, :invalid_credentials}
+
       user ->
         # Check password (in production, use Argon2 or bcrypt)
         if user.password_hash == hash_password(password) do
@@ -32,12 +29,12 @@ defmodule AppBackend.Accounts do
   end
 
   @doc """
-  Gets a single user by ID.
+  Gets a single user by ID
   """
   def get_user!(id), do: Repo.get!(User, id)
 
   @doc """
-  Gets a single user by ID, returns {:ok, user} or {:error, :not_found}.
+  Gets a single user by ID, returns {:ok, user} or {:error, :not_found}
   """
   def get_user(id) do
     case Repo.get(User, id) do
@@ -47,12 +44,13 @@ defmodule AppBackend.Accounts do
   end
 
   @doc """
-  Gets a single user by username.
+  Gets a single user by username
   """
-  def get_user_by_username(username) when is_nil(username), do: nil
   def get_user_by_username(username), do: Repo.get_by(User, username: username)
 
-  # Simple password hashing (use Argon2 in production)
+  @doc """
+  Simple password hashing
+  """
   defp hash_password(password) do
     :crypto.hash(:sha256, password) |> Base.encode64()
   end

@@ -6,7 +6,6 @@ defmodule IotSimulator.MixProject do
       app: :iot_simulator,
       version: "0.1.0",
       elixir: "~> 1.14",
-      start_permanent: Mix.env() == :prod,
       deps: deps()
     ]
   end
@@ -22,7 +21,8 @@ defmodule IotSimulator.MixProject do
     [
       {:tortoise, "~> 0.10"},
       {:jason, "~> 1.4"},
-      {:dotenvy, "~> 0.8.0", only: [:dev]}
+      {:dotenvy, "~> 0.8.0"},
+      {:uuid, "~> 1.1"}
     ]
   end
 end

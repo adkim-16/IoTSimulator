@@ -1,0 +1,33 @@
+defmodule IotSimulator.MQTT.TopicManager do
+  @moduledoc """
+  Central module for managing MQTT topic naming with simulation isolation
+  """
+
+  @doc """
+  Retrieves the simulation ID from environment variables
+  """
+  def simulation_id do
+    System.get_env("SIMULATION_ID")
+  end
+
+  @doc """
+  Topic for device data messages
+  """
+  def simulation_data_topic do
+    "iot/devices/#{simulation_id()}"
+  end
+
+  @doc """
+  Topic for simulation configuration commands
+  """
+  def simulation_config_topic do
+    "iot/control/config/#{simulation_id()}"
+  end
+
+  @doc """
+  Topic for simulation configuration status updates
+  """
+  def simulation_config_status_topic do
+    "iot/status/config/#{simulation_id()}"
+  end
+end

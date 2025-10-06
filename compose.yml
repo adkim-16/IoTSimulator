@@ -1,3 +1,5 @@
+name: mh-device-simulator
+
 services:
   # MQTT Broker
   mqtt-broker:
@@ -8,25 +10,6 @@ services:
       - "1883:1883"
     volumes:
       - mosquitto_data:/mosquitto/data
-    networks:
-      - mqtt-net
-
-  # IoT Simulation
-  simulator:
-    build:
-      context: ./iot_simulation
-    container_name: iot-simulation
-    depends_on:
-      - mqtt-broker
-    environment:
-      - MQTT_HOST=mqtt-broker
-      - MQTT_PORT=1883
-    networks:
-      - mqtt-net
-      - app-net
-    ports:
-      - "4002:4000"
-    command: mix run --no-halt
 
   # PostgreSQL Database
   postgres:
@@ -39,8 +22,6 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-    networks:
-      - app-net
 
   # Phoenix Application
   phoenix-app:
@@ -59,14 +40,15 @@ services:
     ports:
       - "4000:4000"
     volumes:
-      - ./app:/app
-      - deps:/app/deps
-      - build:/app/_build
-      # - /app/priv/static
-    command: mix phx.server
-    networks:
-      - app-net
-      - mqtt-net
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  # Build-only target for IoT Simulation image
+  simulation-builder:
+    build:
+      context: ./iot_simulator
+    image: iot-simulation
+    profiles:
+      - build-only
 
 volumes:
   mosquitto_data:
@@ -75,7 +57,5 @@ volumes:
   build:  
 
 networks:
-  mqtt-net:
-    driver: bridge
-  app-net:
-    driver: bridge
+  default:
+    name: mh-net

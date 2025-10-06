@@ -1,4 +1,3 @@
-
 defmodule AppBackend.Repo.Migrations.CreateDeviceModelsTable do
   use Ecto.Migration
 

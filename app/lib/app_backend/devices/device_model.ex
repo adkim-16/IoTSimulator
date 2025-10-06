@@ -14,7 +14,13 @@ defmodule AppBackend.Devices.DeviceModel do
 
   def changeset(device_model, attrs) do
     device_model
-    |> cast(attrs, [:model_key, :description, :default_frequency, :default_fan_speed, :capabilities])
+    |> cast(attrs, [
+      :model_key,
+      :description,
+      :default_frequency,
+      :default_fan_speed,
+      :capabilities
+    ])
     |> validate_required([:model_key])
     |> validate_length(:model_key, min: 1, max: 100)
     |> validate_number(:default_frequency, greater_than: 0)
