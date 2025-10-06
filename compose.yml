@@ -53,6 +53,8 @@ services:
 volumes:
   mosquitto_data:
   pgdata:
+  deps:  
+  build:  
 
 networks:
   default:

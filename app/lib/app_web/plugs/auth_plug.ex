@@ -15,9 +15,7 @@ defmodule AppWeb.AuthPlug do
     if user_id do
       case Accounts.get_user(user_id) do
         {:ok, user} ->
-          # add user to request
-          assign(conn, :current_user, user)
-
+          assign(conn, :current_user, user)  # add user to request
         _ ->
           redirect_to_login(conn)
       end
@@ -31,5 +29,13 @@ defmodule AppWeb.AuthPlug do
     |> put_flash(:error, "You must be logged in to access this page")
     |> redirect(to: "/login")
     |> halt()
+  end
+
+  # Helper function to get current user from session
+  def get_current_user(session) do
+    case session["user_id"] do
+      nil -> nil
+      user_id -> AppBackend.Accounts.get_user!(user_id)
+    end
   end
 end

@@ -207,15 +207,16 @@ defmodule AppWeb.SimulationManagementLive do
     <div style="padding: 16px; font-family: system-ui, Arial, sans-serif;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
         <h1>Simulation Management</h1>
-        <div>
+        <%!-- <div>
           <span style="margin-right: 15px;">Welcome, <%= @current_user.username %>!</span>
-          <button phx-click="logout" style="color: #666; background: none; border: none; cursor: pointer;">Logout</button>
-        </div>
+
+          <button phx-click="logout" style="color: #666; text-decoration: none; background: none; border: none; cursor: pointer;">Logout</button>
+        </div> --%>
       </div>
 
       <%= if @message do %>
         <div style="margin: 8px 0; padding: 8px; border: 1px solid #999; background: #eef;">
-          <span><%= raw(@message) %></span>
+          <span style="color: black;"><%= raw(@message) %></span>
           <button phx-click="clear_message" style="margin-left: 8px;">clear</button>
         </div>
       <% end %>
@@ -251,7 +252,7 @@ defmodule AppWeb.SimulationManagementLive do
               <div style={"padding: 15px; border: 1px solid #ddd; border-radius: 8px; background: #{cond do is_starting -> "#fffbe6" ; is_stopping -> "#fff2f1" ; running -> "#e8f5e8" ; true -> "#f9f9f9" end};"}>
                 <div style="display: flex; justify-content: space-between; align-items: center;">
                   <div>
-                    <h4 style="margin: 0;"><%= simulation.name %></h4>
+                    <h4 style="margin: 0; color: black"><%= simulation.name %></h4>
                     <p style="margin: 5px 0; color: #666;">
                       Simulation ID: <%= simulation.id %> |
                       Devices: <%= Simulation.device_count(simulation) %> |

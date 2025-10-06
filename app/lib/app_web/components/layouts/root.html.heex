@@ -47,6 +47,39 @@
     </script>
   </head>
   <body>
-    {@inner_content}
+    <nav class="navbar">
+      <div class="nav-container" style="display: flex; justify-content: space-between; align-items: center;">
+        <div class="nav-left" style="display: flex; align-items: center; gap: 15px;">
+          <a href="/" style="font-size: 40px; padding-right: 5px">📡</a>
+          <a href="/" class="nav-logo">High Volume IoT <br> Monitoring + Control</a>
+          <ul class="nav-links">
+            <%!-- Eventually change home page to Dashboard (uncomment) --%>
+            <%!-- <li><a href="/">Dashboard</a></li> --%>
+
+            <%!-- update href="/[LINK TO CONTROL PANEL]" --%>
+            <%!-- <li><a href="/control-panel">Control Panel</a></li> --%>
+
+            <%!-- For INITIAL App testing, Control Panel as home page --%>
+            <li><a href="/simulations">Simulations</a></li>
+            <li><a href="/devices">Control Panel</a></li>
+          </ul>
+        </div>
+        <div class="nav-right" style="display: flex; align-items: center; gap: 15px;">
+          <%= if assigns[:current_user] do %>
+            <span>Welcome, <%= @current_user.username %>!</span>
+            <a phx-click="logout" style="color: #fff; text-decoration: none; background: #6c757d; padding: 8px 16px; border-radius: 4px; cursor: pointer;">
+              Logout
+            </a>
+          <% else %>
+            <a href="/login" style="color: #fff; text-decoration: none; background: #6c757d; padding: 8px 16px; border-radius: 4px;">
+              Login
+            </a>
+          <% end %>
+        </div>
+      </div>
+    </nav>
+    <div class="page-content">
+      {@inner_content}
+    </div>
   </body>
 </html>

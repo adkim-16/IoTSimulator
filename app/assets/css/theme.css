@@ -1,0 +1,103 @@
+/* Theme Colors */
+:root {
+    --page-bg: #34393D;
+    --table-header-bg: #546270;
+    --table-row-bg: #727C86;
+    --text-color: #E5E5E5;
+    --table-border-color: #34393D;
+}
+
+/* Page styling */
+body {
+    background-color: var(--page-bg);
+    color: var(--text-color);
+    font-family: system-ui, Arial, sans-serif;
+    margin: 0;
+    padding: 0;
+}
+
+/* Headers */
+h1 {
+    color: var(--text-color);
+    margin-bottom: 16px;
+}
+
+h2 {
+    color: var(--text-color);
+    font-size: larger;
+    margin-bottom: 16px;
+}
+
+
+/* Table styling */
+.device-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.device-table th {
+    background-color: var(--table-header-bg);
+    color: var(--text-color);
+    padding: 8px;
+    border: 2px solid var(--table-border-color);
+    text-align: center;
+}
+
+.device-table td {
+    background-color: var(--table-row-bg);
+    color: var(--text-color);
+    padding: 8px;
+    border: 2px solid var(--table-border-color);
+}
+
+.device-table tr:nth-child(even) td {
+    /* row color slight variation */
+    background-color: #6B737D;
+}
+
+/* Navigation bar */
+.navbar {
+    width: 100%;
+    background-color: #5D6873;
+    padding: 12px 24px;
+    box-sizing: border-box; 
+}
+
+.nav-container {
+    display: flex;
+    justify-content: left;
+    align-items: center;
+}
+
+.nav-logo {
+    color: #E5E5E5;
+    font-weight: bold;
+    text-decoration: none;
+    font-size: 1.25rem;
+    margin-right: 50px;
+}
+
+.nav-links {
+    list-style: none;
+    display: flex;
+    gap: 16px;
+    margin: 0;
+    padding: 0;
+}
+
+.nav-links li a {
+    color: #E5E5E5;
+    text-decoration: none;
+    font-weight: 500;
+}
+
+.nav-links li a:hover {
+    text-decoration: underline;
+}
+
+.page-content {
+  padding: 0 16px; 
+  max-width: 95%;
+  margin: 0 auto;
+  margin-bottom: 40px;
+}
