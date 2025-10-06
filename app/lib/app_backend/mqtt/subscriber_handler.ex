@@ -82,6 +82,11 @@ defmodule AppBackend.MQTT.SubscriberHandler do
       "device_updates:#{simulation_id}",
       {:device_status_append, entry}
     )
+    Phoenix.PubSub.broadcast(
+      AppBackend.PubSub,
+      "device_updates:#{simulation_id}",
+      {:device_value_append, entry}
+    )
 
     {:ok, state}
   end

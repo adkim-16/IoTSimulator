@@ -25,7 +25,6 @@ defmodule AppWeb.Router do
     delete "/logout", AuthController, :logout
   end
 
-<<<<<<< HEAD
   scope "/", AppWeb do
     pipe_through [:browser, :auth]
 
@@ -39,14 +38,5 @@ defmodule AppWeb.Router do
     post "/simulations/:sim_id/devices/set_count", DeviceController, :set_device_count
     get  "/simulations/:sim_id/devices/get_count", DeviceController, :get_device_count
     get  "/simulations/:sim_id/devices/status",    DeviceController, :get_device_status
-=======
-  live_session :default, on_mount: [AppWeb.UserOnMount] do
-    scope "/", AppWeb do
-      pipe_through [:browser, :auth]
-
-      live "/simulations", SimulationManagementLive
-      live "/devices", DeviceControlLive
-    end
->>>>>>> 9660c1357cc68cfacf4a7e54cb3f504e6f116fe8
   end
 end
