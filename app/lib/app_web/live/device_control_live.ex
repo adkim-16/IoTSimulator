@@ -206,7 +206,7 @@ defmodule AppWeb.DeviceControlLive do
         </div>
       <% end %>
       <div style="margin: 12px 0;">
-        <label>Number of Devices: {@device_count}</label>=
+        <label>Number of Devices: {@device_count}</label>
       </div>
 
       <h2>Devices:</h2>

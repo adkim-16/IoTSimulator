@@ -8,8 +8,16 @@ import Config
 config :app_backend, AppBackend.Repo,
   username: "postgres",
   password: "postgres",
-  hostname: "localhost",
-  database: "backend_test#{System.get_env("MIX_TEST_PARTITION")}",
+  hostname: System.get_env("DB_HOST") || "postgres",
+  database: "app_backend_test#{System.get_env("MIX_TEST_PARTITION")}",
+  #flexible for both local and docker compose ( works in docker and works locally if you set the DB_HOST environment variable)
+  ##Before (with localhost):
+##When running tests inside a Docker container, localhost refers to the container itself, not the PostgreSQL service
+#This caused connection errors: tcp connect (localhost:5432): connection refused - :econnrefused
+##After (with Docker-aware hostname):
+#When running in Docker Compose, it uses DB_HOST environment variable or defaults to "postgres" (the Docker Compose service name)
+#When running locally outside Docker, you can set DB_HOST=localhost or it falls back to "postgres"
+
   pool: Ecto.Adapters.SQL.Sandbox,
   pool_size: System.schedulers_online() * 2
 

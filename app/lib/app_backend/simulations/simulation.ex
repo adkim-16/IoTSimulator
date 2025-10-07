@@ -13,6 +13,7 @@ defmodule AppBackend.Simulations.Simulation do
   def changeset(simulation, attrs) do
     simulation
     |> cast(attrs, [:name, :model_quantities, :config_json])
+    |> validate_required([:name])
     |> validate_length(:name, min: 1, max: 255)
   end
 
