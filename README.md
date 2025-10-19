@@ -251,8 +251,278 @@ when stopping sim
 - right now the UI is bugging with stop ( like you will Stop it but you will not see option to start)
 - you have to reload page to see that change( requires more work)
 
+---
+
+# Device Management System
+
+## Overview
+
+The device management system allows you to create simulations with specific device model types and quantities, then dynamically add/remove devices while simulations are running. This provides real-time control over IoT device populations.
+
+## Device Model Types
+
+The system supports two main device model types:
+
+- **HVAC Fan Controller** (`hvac_fan_001`)
+  - Temperature control, fan speed control, humidity sensing
+  - Default frequency: 30 seconds
+  - Default fan speed: 50%
+
+- **Air Quality Sensor** (`air_sensor_001`) 
+  - CO2 measurement, PM2.5 measurement, temperature measurement
+  - Default frequency: 60 seconds
+  - No fan speed (sensor only)
+
+## Simulation Creation Process
+
+### 1. Form-Based Device Configuration
+
+**Location**: Simulation Management Page (`/simulations`)
+
+**Updated Process**:
+1. User enters simulation name
+2. User configures device quantities for each model type:
+   - HVAC Fans: [quantity input]
+   - Air Quality Sensors: [quantity input]
+3. Form submission creates simulation with `model_quantities` map
+
+**Code Flow**:
+```elixir
+# Event: "create_simulation"
+def handle_event("create_simulation", params, socket) do
+  # Extract quantities for each device model
+  model_quantities = %{
+    "hvac_fan_001" => 5,    # User entered 5
+    "air_sensor_001" => 3   # User entered 3
+  }
+  
+  # Create simulation with device breakdown
+  Simulations.create_simulation(%{
+    name: "My Simulation",
+    model_quantities: model_quantities
+  })
+end
+```
+
+### 2. Database Storage
+
+**Schema**: `simulations` table
+- `name`: Simulation name
+- `model_quantities`: JSONB map of device model → quantity
+- `config_json`: Additional simulation configuration
+
+**Example**:
+```json
+{
+  "model_quantities": {
+    "hvac_fan_001": 5,
+    "air_sensor_001": 3
+  }
+}
+```
+
+## Device Control Page
+
+### 1. Real-Time Device Management
+
+**Location**: `/simulations/{id}/devices`
+
+**Features**:
+- Live device telemetry display
+- Actions dropdown with device management options
+- Device selection for bulk operations
+
+### 2. Actions Dropdown
+
+**UI Component**:
+```heex
+<div class="dropdown">
+  <button phx-click="toggle_actions_dropdown">Actions ▼</button>
+  <div class="dropdown-content">
+    <button phx-click="show_add_devices_modal">➕ Add Devices</button>
+    <button phx-click="remove_selected_devices">🗑️ Remove Selected</button>
+  </div>
+</div>
+```
+
+**Event Handlers**:
+```elixir
+def handle_event("toggle_actions_dropdown", _params, socket) do
+  # Toggle dropdown visibility
+  {:noreply, assign(socket, show_actions_dropdown: !socket.assigns.show_actions_dropdown)}
+end
+```
+
+### 3. Add Devices Modal
+
+**Process**:
+1. User clicks "Add Devices" → Modal opens
+2. User enters quantities for each device model type
+3. Form submission processes the request
+4. Database updates with new device quantities
+5. MQTT command sent to update simulation containers
+6. UI updates in real-time
+
+**Code Flow**:
+```elixir
+def handle_event("add_devices", params, socket) do
+  # Extract quantities from form
+  add_quantities = %{
+    "hvac_fan_001" => 2,    # User wants to add 2 HVAC fans
+    "air_sensor_001" => 1   # User wants to add 1 air sensor
+  }
+  
+  # Get current simulation
+  simulation = Simulations.get_simulation(simulation_id)
+  
+  # Calculate new totals
+  new_model_quantities = %{
+    "hvac_fan_001" => 5 + 2,  # 7 total
+    "air_sensor_001" => 3 + 1 # 4 total
+  }
+  
+  # Update database
+  Simulations.update_simulation(simulation.id, %{
+    model_quantities: new_model_quantities
+  })
+  
+  # Send MQTT command
+  MQTT.Publisher.set_device_count(simulation_id, 11) # 7 + 4 = 11
+  
+  # Broadcast update to other pages
+  Phoenix.PubSub.broadcast(PubSub, "simulations", {:simulation_updated, updated_simulation})
+end
+```
+
+### 4. Remove Devices
+
+**Process**:
+1. User selects devices using checkboxes in the table
+2. User clicks "Remove Selected"
+3. System calculates new device count
+4. MQTT command sent to update simulation containers
+
+**Code Flow**:
+```elixir
+def handle_event("remove_selected_devices", _params, socket) do
+  # Get selected devices
+  selected_devices = socket.assigns.device_value_list
+  |> Enum.filter(fn device -> device["selected"] end)
+  
+  # Calculate new total count
+  new_total_count = socket.assigns.device_count - length(selected_devices)
+  
+  # Send MQTT command
+  MQTT.Publisher.set_device_count(simulation_id, new_total_count)
+end
+```
+
+## Real-Time Updates
+
+### 1. MQTT Communication
+
+**Publisher** (`AppBackend.MQTT.Publisher`):
+```elixir
+def set_device_count(sim_id, count) do
+  topic = "iot/control/config/#{sim_id}"
+  payload = %{
+    command: "set_device_count",
+    count: count,
+    timestamp: DateTime.utc_now()
+  }
+  |> Jason.encode!()
+  
+  Tortoise.publish("app_backend_publisher", topic, payload)
+end
+```
+
+**Subscriber** (`AppBackend.MQTT.SubscriberHandler`):
+```elixir
+def handle_message(["iot", "status", "config", simulation_id], payload, state) do
+  case Jason.decode(payload) do
+    {:ok, %{"current_count" => count}} ->
+      # Broadcast to LiveView
+      Phoenix.PubSub.broadcast(PubSub, "device_updates:#{simulation_id}", {
+        :device_count_updated, 
+        simulation_id, 
+        count
+      })
+  end
+end
+```
+
+### 2. LiveView Updates
+
+**Device Control Page**:
+```elixir
+def handle_info({:device_count_updated, sim_id, count}, socket) do
+  if to_string(sim_id) == to_string(socket.assigns.simulation_id) do
+    {:noreply, assign(socket, device_count: count)}
+  end
+end
+```
+
+**Simulation Management Page**:
+```elixir
+def handle_info({:simulation_updated, updated_simulation}, socket) do
+  # Update simulations list with new device counts
+  updated_simulations = socket.assigns.simulations
+  |> Enum.map(fn sim ->
+    if sim.id == updated_simulation.id, do: updated_simulation, else: sim
+  end)
+  
+  {:noreply, assign(socket, simulations: updated_simulations)}
+end
+```
+
+## Data Flow Summary
+
+```
+1. User Action (Add/Remove Devices)
+   ↓
+2. LiveView Event Handler
+   ↓
+3. Database Update (Simulations.update_simulation)
+   ↓
+4. MQTT Command (Publisher.set_device_count)
+   ↓
+5. IoT Simulator Container Updates
+   ↓
+6. MQTT Status Response
+   ↓
+7. PubSub Broadcast
+   ↓
+8. LiveView Updates (Real-time UI)
+```
+
+## Key Components
+
+### Event Handlers
+- `create_simulation` - Creates new simulation with device model breakdown
+- `show_add_devices_modal` - Opens device addition modal
+- `add_devices` - Processes device addition request
+- `remove_selected_devices` - Removes selected devices
+- `toggle_actions_dropdown` - Controls dropdown visibility
+
+### Database Operations
+- `Simulations.create_simulation/1` - Creates simulation with model quantities
+- `Simulations.update_simulation/2` - Updates device quantities
+- `Simulations.get_simulation/1` - Retrieves simulation data
+
+### MQTT Operations
+- `MQTT.Publisher.set_device_count/2` - Sends device count commands
+- `MQTT.SubscriberHandler` - Processes status responses
+- Topic: `iot/control/config/{simulation_id}` - Command channel
+- Topic: `iot/status/config/{simulation_id}` - Status channel
+
+### Real-Time Features
+- LiveView WebSocket connections
+- PubSub broadcasting between pages
+- Automatic UI updates without page refresh
+- Device selection and bulk operations
 
 
 
 
-
+Adding and removing devices from sim 
+- 

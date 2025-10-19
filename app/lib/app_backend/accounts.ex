@@ -49,9 +49,18 @@ defmodule AppBackend.Accounts do
   def get_user_by_username(username), do: Repo.get_by(User, username: username)
 
   @doc """
+  Creates a user with username and password
+  """
+  def create_user(attrs) do
+    %User{}
+    |> User.changeset(attrs)
+    |> Repo.insert()
+  end
+
+  @doc """
   Simple password hashing
   """
-  defp hash_password(password) do
+  def hash_password(password) do
     :crypto.hash(:sha256, password) |> Base.encode64()
   end
 end

@@ -12,11 +12,18 @@ defmodule AppWeb.SimulationManagementLive do
 
     if connected?(socket), do: Phoenix.PubSub.subscribe(AppBackend.PubSub, "simulations")
 
+    # Define available device model types (from your existing models)
+    device_models = [
+      %{id: "hvac_fan_001", name: "HVAC Fan Controller", description: "Temperature control, fan speed control, humidity sensing"},
+      %{id: "air_sensor_001", name: "Air Quality Sensor", description: "CO2 measurement, PM2.5 measurement, temperature measurement"}
+    ]
+
     {:ok,
      assign(socket,
        current_user: current_user,
        simulations: simulations,
-       new_simulation: %{name: "", device_count: 0},
+       device_models: device_models,
+       model_quantities: %{},
        message: nil,
        starting_simulation_id: nil,
        stopping_simulation_id: nil
@@ -31,29 +38,46 @@ defmodule AppWeb.SimulationManagementLive do
   end
 
   @impl true
-  def handle_event("create_simulation", %{"name" => name, "device_count" => count_str}, socket) do
-    case Integer.parse(count_str) do
-      {count, ""} when count > 0 ->
-        case Simulations.create_simulation(%{
-               name: name,
-               model_quantities: %{"default" => count}
-             }) do
-          {:ok, _simulation} ->
-            simulations = Simulations.list_simulations()
+  def handle_event("create_simulation", params, socket) do
+    name = params["name"]
 
-            {:noreply,
-             assign(socket,
-               simulations: simulations,
-               new_simulation: %{name: "", device_count: 0},
-               message: "Simulation created successfully!"
-             )}
-
-          {:error, _changeset} ->
-            {:noreply, assign(socket, message: "Failed to create simulation")}
+    # Extract model quantities from form params
+    model_quantities =
+      socket.assigns.device_models
+      |> Enum.map(fn model ->
+        quantity_str = params["model_#{model.id}"] || "0"
+        case Integer.parse(quantity_str) do
+          {quantity, ""} when quantity >= 0 -> {model.id, quantity}
+          _ -> {model.id, 0}
         end
+      end)
+      |> Enum.into(%{})
+      |> Enum.filter(fn {_key, value} -> value > 0 end)
+      |> Enum.into(%{})
 
-      _ ->
-        {:noreply, assign(socket, message: "Invalid device count")}
+    # Validate that at least one device type has quantity > 0
+    total_devices = Enum.sum(Map.values(model_quantities))
+
+    if total_devices > 0 do
+      case Simulations.create_simulation(%{
+             name: name,
+             model_quantities: model_quantities
+           }) do
+        {:ok, _simulation} ->
+          simulations = Simulations.list_simulations()
+
+          {:noreply,
+           assign(socket,
+             simulations: simulations,
+             model_quantities: %{},
+             message: "Simulation created successfully with #{total_devices} devices!"
+           )}
+
+        {:error, _changeset} ->
+          {:noreply, assign(socket, message: "Failed to create simulation")}
+      end
+    else
+      {:noreply, assign(socket, message: "Please specify at least one device type with quantity > 0")}
     end
   end
 
@@ -112,6 +136,18 @@ defmodule AppWeb.SimulationManagementLive do
   @impl true
   def handle_event("clear_message", _params, socket) do
     {:noreply, assign(socket, message: nil)}
+  end
+
+  @impl true
+  def handle_info({:simulation_updated, updated_simulation}, socket) do
+    # Update the simulations list with the updated simulation
+    updated_simulations =
+      socket.assigns.simulations
+      |> Enum.map(fn sim ->
+        if sim.id == updated_simulation.id, do: updated_simulation, else: sim
+      end)
+
+    {:noreply, assign(socket, simulations: updated_simulations)}
   end
 
   @impl true
@@ -221,18 +257,58 @@ defmodule AppWeb.SimulationManagementLive do
         </div>
       <% end %>
 
-      <div style="margin: 20px 0; padding: 20px; border: 1px solid #ddd; border-radius: 8px;">
-        <h3>Create New Simulation</h3>
+      <div style="margin: 20px 0; padding: 25px; border: 2px solid #4a5568; border-radius: 12px; background: #2d3748; box-shadow: 0 4px 6px rgba(0,0,0,0.3);">
+        <h3 style="margin: 0 0 20px 0; color: #f7fafc; font-size: 1.3em; font-weight: 600;">Create New Simulation</h3>
         <form phx-submit="create_simulation">
-          <div style="margin: 10px 0;">
-            <label>Simulation Name:</label>
-            <input name="name" type="text" required style="margin-left: 10px; padding: 5px; width: 200px;" />
+          <div style="margin: 15px 0;">
+            <label style="display: block; margin-bottom: 8px; color: #e2e8f0; font-weight: 500; font-size: 1em;">Simulation Name:</label>
+            <input
+              name="name"
+              type="text"
+              required
+              placeholder="Enter simulation name..."
+              style="width: 100%; max-width: 300px; padding: 10px 12px; border: 2px solid #4a5568; border-radius: 6px; font-size: 1em; background: #4a5568; color: #f7fafc; transition: border-color 0.2s;"
+              onfocus="this.style.borderColor='#63b3ed'; this.style.outline='none';"
+              onblur="this.style.borderColor='#4a5568';"
+            />
           </div>
-          <div style="margin: 10px 0;">
-            <label>Device Count:</label>
-            <input name="device_count" type="number" min="1" required style="margin-left: 10px; padding: 5px; width: 100px;" />
+
+          <div style="margin: 15px 0;">
+            <h4 style="margin-bottom: 15px; color: #e2e8f0; font-size: 1.1em;">Device Configuration:</h4>
+            <%= for model <- @device_models do %>
+              <div style="margin: 12px 0; padding: 15px; border: 2px solid #4a5568; border-radius: 8px; background: #4a5568; box-shadow: 0 2px 4px rgba(0,0,0,0.3);">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+                  <div style="flex: 1; margin-right: 20px;">
+                    <h5 style="margin: 0 0 8px 0; color: #f7fafc; font-size: 1.05em; font-weight: 600;">
+                      <%= model.name %>
+                    </h5>
+                    <div style="font-size: 0.95em; color: #cbd5e0; line-height: 1.4;">
+                      <%= model.description %>
+                    </div>
+                  </div>
+                  <div style="display: flex; align-items: center; min-width: 120px;">
+                    <label style="margin-right: 10px; color: #e2e8f0; font-weight: 500; font-size: 0.95em;">Quantity:</label>
+                    <input
+                      name={"model_#{model.id}"}
+                      type="number"
+                      min="0"
+                      value={Map.get(@model_quantities, model.id, 0)}
+                      style="padding: 6px 8px; width: 70px; border: 2px solid #718096; border-radius: 4px; font-size: 0.95em; text-align: center; background: #718096; color: #f7fafc; transition: border-color 0.2s;"
+                      onfocus="this.style.borderColor='#63b3ed'; this.style.outline='none';"
+                      onblur="this.style.borderColor='#718096';"
+                    />
+                  </div>
+                </div>
+              </div>
+            <% end %>
           </div>
-          <button type="submit" style="padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">
+
+          <button
+            type="submit"
+            style="padding: 12px 24px; background: #4299e1; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 1em; font-weight: 500; transition: background-color 0.2s; margin-top: 10px;"
+            onmouseover="this.style.backgroundColor='#3182ce';"
+            onmouseout="this.style.backgroundColor='#4299e1';"
+          >
             Create Simulation
           </button>
         </form>
@@ -255,7 +331,7 @@ defmodule AppWeb.SimulationManagementLive do
                     <h4 style="margin: 0; color: black"><%= simulation.name %></h4>
                     <p style="margin: 5px 0; color: #666;">
                       Simulation ID: <%= simulation.id %> |
-                      Devices: <%= Simulation.device_count(simulation) %> |
+                      Total Devices: <%= Simulation.device_count(simulation) %> |
                       Status:
                       <span style={"color: #{cond do is_starting -> "orange" ; is_stopping -> "red" ; running -> "green" ; true -> "gray" end};"}>
                         <%= cond do
@@ -267,6 +343,22 @@ defmodule AppWeb.SimulationManagementLive do
                       </span> |
                       Created: <%= Calendar.strftime(simulation.updated_at, "%Y-%m-%d %H:%M") %>
                     </p>
+                    <%!-- Show device model breakdown --%>
+                    <%= if simulation.model_quantities && map_size(simulation.model_quantities) > 0 do %>
+                      <div style="margin-top: 5px; font-size: 0.9em; color: #555;">
+                        Device Types:
+                        <%= simulation.model_quantities
+                        |> Enum.map(fn {model_key, count} ->
+                          model_name = case model_key do
+                            "hvac_fan_001" -> "HVAC Fans"
+                            "air_sensor_001" -> "Air Sensors"
+                            _ -> model_key
+                          end
+                          "#{model_name}(#{count})"
+                        end)
+                        |> Enum.join(", ") %>
+                      </div>
+                    <% end %>
                   </div>
                   <div>
                     <%= if running do %>
