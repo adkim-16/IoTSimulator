@@ -12,16 +12,13 @@ defmodule AppWeb.DeviceControlLive do
   require Logger
 
   @impl true
-  def mount(%{"sim" => simulation_id}, session, socket) do
+  def mount(%{"sim" => simulation_id}, _session, socket) do
     if connected?(socket) do
-      # Subscribe only to this simulation's updates
       Phoenix.PubSub.subscribe(AppBackend.PubSub, "device_updates:#{simulation_id}")
       Logger.info("[DeviceControlLive] Subscribing to device_updates:#{simulation_id}")
     end
 
-    # current_user = socket.assigns.current_user
     simulation_state = load_simulation_state(simulation_id)
-
     Logger.info("Mounting DeviceControlLive for simulation_id=#{simulation_id} with state=#{inspect(simulation_state)}")
 
     device_table_headers = [
@@ -50,6 +47,20 @@ defmodule AppWeb.DeviceControlLive do
           end
         end)
     end
+    # 👇 Load all device data from DB (or other persistent source)
+    device_value_list =
+      load_devices_for_simulation(simulation_id)
+      |> Enum.map(fn device ->
+        device
+        |> Map.put_new("selected", false)
+        |> Map.put_new("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
+      end)
+      |> Enum.sort_by(& &1["id"])
+
+    device_value_map =
+      device_value_list
+      |> Enum.map(&{&1["id"], &1})
+      |> Enum.into(%{})
 
     {:ok,
       assign(socket,
@@ -65,8 +76,8 @@ defmodule AppWeb.DeviceControlLive do
         add_device_quantities: %{},
         # current_user: current_user,
         device_table_headers: device_table_headers,
-        device_value_map: %{},
-        device_value_list: []
+        device_value_map: device_value_map,
+        device_value_list: device_value_list
       )}
   end
 
@@ -274,7 +285,6 @@ defmodule AppWeb.DeviceControlLive do
         device_value_map
         |> Map.values()
         |> Enum.sort_by(& &1["id"])
-        |> Enum.take(-200)  # Keep last 200 devices
 
       {:noreply,
         assign(socket,
@@ -305,14 +315,7 @@ defmodule AppWeb.DeviceControlLive do
     if to_string(sim_id) == to_string(socket.assigns.simulation_id) do
       updated_status = update_device_in_place(socket.assigns.device_status, entry)
 
-      trimmed_status =
-        if length(updated_status) > 200 do
-          Enum.take(updated_status, -200)
-        else
-          updated_status
-        end
-
-      {:noreply, assign(socket, device_status: trimmed_status)}
+      {:noreply, assign(socket, device_status: updated_status)}
     else
       # Ignore messages for other simulations
       Logger.debug("[DeviceControlLive] Ignoring device status from sim_id=#{sim_id}, expected=#{socket.assigns.simulation_id}")
@@ -377,6 +380,31 @@ defmodule AppWeb.DeviceControlLive do
           device_status: []
         }
     end
+  end
+
+  defp load_devices_for_simulation(simulation_id) do
+    simulation = AppBackend.Simulations.get_simulation(simulation_id)
+
+    device_count =
+      case simulation do
+        nil -> 0
+        sim -> AppBackend.Simulations.Simulation.device_count(sim)
+      end
+
+    1..device_count
+    |> Enum.map(fn n ->
+      %{
+        "id" => n,
+        "location" => nil,
+        "status" => "TBD",
+        "battery" => nil,
+        "frequency" => nil,
+        "type" => nil,
+        "value" => nil,
+        "last_updated" => nil,
+        "selected" => false
+      }
+    end)
   end
 
   @impl true
