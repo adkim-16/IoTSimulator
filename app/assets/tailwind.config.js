@@ -1,9 +1,5 @@
 module.exports = {
-  content: [
-    "./js/**/*.js",
-    "../lib/*_web.ex",
-    "../lib/*_web/**/*.*ex"
-  ],
+  content: ["../lib/**/*.{heex,ex,exs}", "./js/**/*.js"],
   theme: {
     extend: {},
   },

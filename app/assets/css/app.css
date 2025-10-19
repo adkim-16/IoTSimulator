@@ -1,3 +1,7 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
 /* Simple CSS for the IoT Device Control Dashboard */
 @import "./theme.css";
 /* body {
