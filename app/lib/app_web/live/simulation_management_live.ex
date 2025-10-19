@@ -240,9 +240,9 @@ defmodule AppWeb.SimulationManagementLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <div style="padding: 16px; font-family: system-ui, Arial, sans-serif;">
+    <div style="padding: 16px; font-family: system-ui, Arial, sans-serif; background: #1a202c; min-height: 100vh; color: white;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-        <h1>Simulation Management</h1>
+        <h1 style="color: white;">Simulation Management</h1>
         <%!-- <div>
           <span style="margin-right: 15px;">Welcome, <%= @current_user.username %>!</span>
 
@@ -314,10 +314,10 @@ defmodule AppWeb.SimulationManagementLive do
         </form>
       </div>
 
-      <div style="margin: 20px 0;">
-        <h3>Simulations</h3>
+      <div style="margin: 20px 0; background: #2d3748; padding: 20px; border-radius: 8px;">
+        <h3 style="color: white; margin: 0 0 15px 0;">Simulations</h3>
         <%= if Enum.empty?(@simulations) do %>
-          <p>No simulations created yet.</p>
+          <p style="color: #a0aec0;">No simulations created yet.</p>
         <% else %>
           <div style="display: grid; gap: 10px;">
             <%= for simulation <- @simulations do %>
@@ -325,15 +325,15 @@ defmodule AppWeb.SimulationManagementLive do
               <% is_starting = @starting_simulation_id == simulation.id %>
               <% is_stopping = @stopping_simulation_id == simulation.id %>
 
-              <div style={"padding: 15px; border: 1px solid #ddd; border-radius: 8px; background: #{cond do is_starting -> "#fffbe6" ; is_stopping -> "#fff2f1" ; running -> "#e8f5e8" ; true -> "#f9f9f9" end};"}>
+              <div style={"padding: 15px; border: 1px solid #4a5568; border-radius: 8px; background: #{cond do is_starting -> "#744210" ; is_stopping -> "#742a2a" ; running -> "#22543d" ; true -> "#4a5568" end};"}>
                 <div style="display: flex; justify-content: space-between; align-items: center;">
                   <div>
-                    <h4 style="margin: 0; color: black"><%= simulation.name %></h4>
-                    <p style="margin: 5px 0; color: #666;">
+                    <h4 style="margin: 0; color: white"><%= simulation.name %></h4>
+                    <p style="margin: 5px 0; color: #a0aec0;">
                       Simulation ID: <%= simulation.id %> |
                       Total Devices: <%= Simulation.device_count(simulation) %> |
                       Status:
-                      <span style={"color: #{cond do is_starting -> "orange" ; is_stopping -> "red" ; running -> "green" ; true -> "gray" end};"}>
+                      <span style={"color: #{cond do is_starting -> "#f6ad55" ; is_stopping -> "#fc8181" ; running -> "#68d391" ; true -> "#fc8181" end}; font-weight: bold;"}>
                         <%= cond do
                           is_starting -> "starting..."
                           is_stopping -> "stopping..."
@@ -345,7 +345,7 @@ defmodule AppWeb.SimulationManagementLive do
                     </p>
                     <%!-- Show device model breakdown --%>
                     <%= if simulation.model_quantities && map_size(simulation.model_quantities) > 0 do %>
-                      <div style="margin-top: 5px; font-size: 0.9em; color: #555;">
+                      <div style="margin-top: 5px; font-size: 0.9em; color: #cbd5e0;">
                         Device Types:
                         <%= simulation.model_quantities
                         |> Enum.map(fn {model_key, count} ->
