@@ -372,9 +372,31 @@ defmodule AppWeb.SimulationManagementLive do
               </div>
 
               <div>
-                <label class="block text-sm font-medium mb-1">Device Count</label>
-                <input name="device_count" type="number" min="1" required
-                       class="w-32 bg-gray-700 border border-gray-600 rounded px-3 py-2 text-white focus:outline-none focus:ring focus:ring-blue-500" />
+                <label class="block text-sm font-medium mb-3">Device Configuration:</label>
+                <div class="space-y-3">
+                  <%= for model <- @device_models do %>
+                    <div class="bg-gray-700 rounded-lg p-3">
+                      <div class="flex justify-between items-center">
+                        <div>
+                          <strong class="text-white"><%= model.name %></strong>
+                          <div class="text-sm text-gray-300 mt-1">
+                            <%= model.description %>
+                          </div>
+                        </div>
+                        <div class="flex items-center">
+                          <label class="text-sm mr-2">Quantity:</label>
+                          <input
+                            name={"model_#{model.id}"}
+                            type="number"
+                            min="0"
+                            value="0"
+                            class="w-16 bg-gray-600 border border-gray-500 rounded px-2 py-1 text-white text-center focus:outline-none focus:ring focus:ring-blue-500"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  <% end %>
+                </div>
               </div>
 
               <div class="flex justify-end gap-3 pt-4">
