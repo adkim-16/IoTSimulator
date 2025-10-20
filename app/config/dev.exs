@@ -26,6 +26,7 @@ config :app_backend, AppWeb.Endpoint,
   secret_key_base: "uf7cocsadkzoiaHYfUSsYPkRWpEgMo0glRis0g3TwhrG32vFOj09WjIO2oaAU/0d",
   watchers: []
 
+
 # ## SSL Support
 #
 # In order to use HTTPS in development, a self-signed
@@ -64,3 +65,14 @@ config :phoenix, :plug_init_mode, :runtime
 
 # Disable swoosh api client as it is only required for production adapters.
 config :swoosh, :api_client, false
+
+config :app_backend, AppBackendWeb.Endpoint,
+      live_reload: [
+        patterns: [
+          ~r"priv/static/(?!uploads/).(js|css|png|jpeg|jpg|gif|svg)$",
+          ~r"priv/static/assets/.*(js|css)$",
+          ~r"lib/my_app_web/(live|components)/.*(ex|heex)$",
+          ~r"lib/my_app_web/views/.*(ex|heex)$",
+          ~r"lib/my_app_web/templates/.*(ex|heex)$"
+        ]
+      ]
