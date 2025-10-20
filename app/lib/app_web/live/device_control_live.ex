@@ -63,6 +63,11 @@ defmodule AppWeb.DeviceControlLive do
       |> Enum.map(&{&1["id"], &1})
       |> Enum.into(%{})
 
+    # Pagination state
+    current_page = 1
+    page_size = 30
+    pagination_result = paginate_devices(device_value_list, current_page, page_size)
+
     {:ok,
       assign(socket,
         simulation_id: simulation_id,
@@ -78,14 +83,35 @@ defmodule AppWeb.DeviceControlLive do
         # current_user: current_user,
         device_table_headers: device_table_headers,
         device_value_map: device_value_map,
-        device_value_list: device_value_list,
+        device_value_list: pagination_result.devices,
         # Store original unfiltered devices
         original_device_value_map: device_value_map,
         show_filters_modal: false,
         search_term: "",
         search_type: "contains",
-        status_filter: "all"
+        status_filter: "all",
+        all_devices: device_value_list,
+        current_page: current_page,
+        page_size: page_size,
+        total_pages: pagination_result.total_pages,
+        total_devices: pagination_result.total_devices
       )}
+  end
+
+  # Pagination helper function
+  defp paginate_devices(device_list, page, page_size) do
+    total_devices = length(device_list)
+    total_pages = max(1, div(total_devices, page_size) + if(rem(total_devices, page_size) > 0, do: 1, else: 0))
+    offset = (page - 1) * page_size
+
+    paginated_list = device_list |> Enum.slice(offset, page_size)
+
+    %{
+      devices: paginated_list,
+      current_page: page,
+      total_pages: total_pages,
+      total_devices: total_devices
+    }
   end
 
   # Helper function to load simulation state from database
@@ -284,13 +310,20 @@ defmodule AppWeb.DeviceControlLive do
     # Get all devices from the original unfiltered map
     all_devices = Map.values(socket.assigns.original_device_value_map)
 
+    # Apply pagination to all devices
+    pagination_result = paginate_devices(all_devices, 1, socket.assigns.page_size)
+
     # Reset all filter values to default/empty state
     {:noreply, assign(socket,
       search_term: "",
       search_type: "contains",
       status_filter: "all",
-      device_value_list: all_devices,
-      device_value_map: socket.assigns.original_device_value_map
+      device_value_list: pagination_result.devices,
+      device_value_map: socket.assigns.original_device_value_map,
+      all_devices: all_devices,
+      current_page: 1,
+      total_pages: pagination_result.total_pages,
+      total_devices: pagination_result.total_devices
     )}
   end
 
@@ -315,12 +348,19 @@ defmodule AppWeb.DeviceControlLive do
       |> Enum.map(fn device -> {device["id"], device} end)
       |> Enum.into(%{})
 
+    # Apply pagination to filtered results
+    pagination_result = paginate_devices(filtered_devices, 1, socket.assigns.page_size)
+
     {:noreply, assign(socket,
       search_term: search_term,
       search_type: search_type,
       status_filter: status_filter,
-      device_value_list: filtered_devices,
+      device_value_list: pagination_result.devices,
       device_value_map: filtered_device_map,
+      all_devices: filtered_devices,
+      current_page: 1,
+      total_pages: pagination_result.total_pages,
+      total_devices: pagination_result.total_devices,
       show_filters_modal: false
     )}
   end
@@ -341,10 +381,17 @@ defmodule AppWeb.DeviceControlLive do
       |> Enum.map(fn device -> {device["id"], device} end)
       |> Enum.into(%{})
 
+    # Apply pagination to filtered results
+    pagination_result = paginate_devices(filtered_devices, 1, socket.assigns.page_size)
+
     {:noreply, assign(socket,
       search_term: search_term,
-      device_value_list: filtered_devices,
-      device_value_map: filtered_device_map
+      device_value_list: pagination_result.devices,
+      device_value_map: filtered_device_map,
+      all_devices: filtered_devices,
+      current_page: 1,
+      total_pages: pagination_result.total_pages,
+      total_devices: pagination_result.total_devices
     )}
   end
 
@@ -364,10 +411,17 @@ defmodule AppWeb.DeviceControlLive do
       |> Enum.map(fn device -> {device["id"], device} end)
       |> Enum.into(%{})
 
+    # Apply pagination to filtered results
+    pagination_result = paginate_devices(filtered_devices, 1, socket.assigns.page_size)
+
     {:noreply, assign(socket,
       status_filter: status_filter,
-      device_value_list: filtered_devices,
-      device_value_map: filtered_device_map
+      device_value_list: pagination_result.devices,
+      device_value_map: filtered_device_map,
+      all_devices: filtered_devices,
+      current_page: 1,
+      total_pages: pagination_result.total_pages,
+      total_devices: pagination_result.total_devices
     )}
   end
 
@@ -382,43 +436,83 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
-    def handle_info({:device_value_append, entry}, socket) do
-      # Get existing device to preserve status and other fields
-      existing_device = Map.get(socket.assigns.device_value_map, entry["id"], %{})
+  def handle_event("next_page", _params, socket) do
+    if socket.assigns.current_page < socket.assigns.total_pages do
+      new_page = socket.assigns.current_page + 1
+      pagination_result = paginate_devices(socket.assigns.all_devices, new_page, socket.assigns.page_size)
 
-      # Check if this is a new device (no existing status)
-      is_new_device = Map.get(existing_device, "status") == nil
-
-      # Merge new entry with existing device, preserving status and other fields
-      updated_entry =
-        existing_device
-        |> Map.merge(entry)
-        |> Map.put("selected", Map.get(existing_device, "selected", false))
-        |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
-        |> Map.put("status", Map.get(existing_device, "status", "🔴 Offline"))  # Default status for new devices
-
-      # Update both the current filtered map and the original unfiltered map
-      updated_device_value_map = Map.put(socket.assigns.device_value_map, entry["id"], updated_entry)
-      updated_original_device_value_map = Map.put(socket.assigns.original_device_value_map, entry["id"], updated_entry)
-
-      # Apply current filters to the updated original map
-      filtered_devices = AppBackend.Devices.filter_devices(
-        Map.values(updated_original_device_value_map),
-        %{search_term: socket.assigns.search_term, status_filter: socket.assigns.status_filter}
-      )
-
-      filtered_device_map =
-        filtered_devices
-        |> Enum.map(fn device -> {device["id"], device} end)
-        |> Enum.into(%{})
-
-      {:noreply,
-        assign(socket,
-          device_value_map: filtered_device_map,
-          device_value_list: filtered_devices,
-          original_device_value_map: updated_original_device_value_map
-        )}
+      {:noreply, assign(socket,
+        current_page: new_page,
+        device_value_list: pagination_result.devices,
+        total_pages: pagination_result.total_pages,
+        total_devices: pagination_result.total_devices
+      )}
+    else
+      {:noreply, socket}
     end
+  end
+
+  @impl true
+  def handle_event("prev_page", _params, socket) do
+    if socket.assigns.current_page > 1 do
+      new_page = socket.assigns.current_page - 1
+      pagination_result = paginate_devices(socket.assigns.all_devices, new_page, socket.assigns.page_size)
+
+      {:noreply, assign(socket,
+        current_page: new_page,
+        device_value_list: pagination_result.devices,
+        total_pages: pagination_result.total_pages,
+        total_devices: pagination_result.total_devices
+      )}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def handle_info({:device_value_append, entry}, socket) do
+    # Get existing device to preserve status and other fields
+    existing_device = Map.get(socket.assigns.device_value_map, entry["id"], %{})
+
+    # Check if this is a new device (no existing status)
+    is_new_device = Map.get(existing_device, "status") == nil
+
+    # Merge new entry with existing device, preserving status and other fields
+    updated_entry =
+      existing_device
+      |> Map.merge(entry)
+      |> Map.put("selected", Map.get(existing_device, "selected", false))
+      |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
+      |> Map.put("status", Map.get(existing_device, "status", "🔴 Offline"))  # Default status for new devices
+
+    # Update both the current filtered map and the original unfiltered map
+    updated_device_value_map = Map.put(socket.assigns.device_value_map, entry["id"], updated_entry)
+    updated_original_device_value_map = Map.put(socket.assigns.original_device_value_map, entry["id"], updated_entry)
+
+    # Apply current filters to the updated original map
+    filtered_devices = AppBackend.Devices.filter_devices(
+      Map.values(updated_original_device_value_map),
+      %{search_term: socket.assigns.search_term, status_filter: socket.assigns.status_filter}
+    )
+
+    filtered_device_map =
+      filtered_devices
+      |> Enum.map(fn device -> {device["id"], device} end)
+      |> Enum.into(%{})
+
+    # Re-paginate with current page
+    pagination_result = paginate_devices(filtered_devices, socket.assigns.current_page, socket.assigns.page_size)
+
+    {:noreply,
+      assign(socket,
+        device_value_map: filtered_device_map,
+        device_value_list: pagination_result.devices,
+        original_device_value_map: updated_original_device_value_map,
+        all_devices: filtered_devices,
+        total_pages: pagination_result.total_pages,
+        total_devices: pagination_result.total_devices
+      )}
+  end
 
   # Handle device count updates (now simulation_id included in broadcast)
   @impl true
@@ -729,6 +823,37 @@ defmodule AppWeb.DeviceControlLive do
         <div class="bg-gray-800 rounded-lg overflow-hidden">
           <table class="w-full border-collapse">
             <thead class="bg-gray-700">
+      <!-- Pagination Controls -->
+      <div class="flex justify-between items-center mb-6 px-6 py-4 bg-white border border-gray-200 rounded-xl shadow-sm">
+        <button
+          phx-click="prev_page"
+          disabled={@current_page == 1}
+          class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 bg-gray-50 border border-gray-300 rounded-lg hover:bg-gray-100 hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:bg-gray-100 disabled:text-gray-400 disabled:border-gray-200 disabled:cursor-not-allowed transition-all duration-200"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+          </svg>
+          Previous
+        </button>
+
+        <div class="flex items-center gap-6">
+          <span class="text-sm font-medium text-gray-600 mx-2">Page <%= @current_page % of <%= @total_pages %></span>
+        </div>
+
+        <button
+          phx-click="next_page"
+          disabled={@current_page == @total_pages}
+          class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 bg-gray-50 border border-gray-300 rounded-lg hover:bg-gray-100 hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:bg-gray-100 disabled:text-gray-400 disabled:border-gray-200 disabled:cursor-not-allowed transition-all duration-200"
+        >
+          Next
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+          </svg>
+        </button>
+      </div>
+
+        <table class="device-table">
+          <thead>
             <tr>
               <%= for header <- @device_table_headers do %>
                   <th class="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider border-r border-gray-600 last:border-r-0"><%= header %></th>
