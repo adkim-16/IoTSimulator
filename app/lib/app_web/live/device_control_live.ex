@@ -299,12 +299,16 @@ defmodule AppWeb.DeviceControlLive do
       # Get existing device to preserve status and other fields
       existing_device = Map.get(socket.assigns.device_value_map, entry["id"], %{})
 
+      # Check if this is a new device (no existing status)
+      is_new_device = Map.get(existing_device, "status") == nil
+
       # Merge new entry with existing device, preserving status and other fields
       updated_entry =
         existing_device
         |> Map.merge(entry)
         |> Map.put("selected", Map.get(existing_device, "selected", false))
         |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
+        |> Map.put("status", Map.get(existing_device, "status", "🔴 Offline"))  # Default status for new devices
 
       device_value_map = Map.put(socket.assigns.device_value_map, entry["id"], updated_entry)
       device_value_list =
