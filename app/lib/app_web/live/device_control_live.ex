@@ -77,7 +77,10 @@ defmodule AppWeb.DeviceControlLive do
         # current_user: current_user,
         device_table_headers: device_table_headers,
         device_value_map: device_value_map,
-        device_value_list: device_value_list
+        device_value_list: device_value_list,
+        show_filters_modal: false,
+        search_term: "",
+        status_filter: "all"
       )}
   end
 
@@ -263,6 +266,25 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
+  def handle_event("show_filters_modal", _params, socket) do
+    {:noreply, assign(socket, show_filters_modal: true)}
+  end
+
+  @impl true
+  def handle_event("close_filters_modal", _params, socket) do
+    {:noreply, assign(socket, show_filters_modal: false)}
+  end
+
+  @impl true
+  def handle_event("clear_filters", _params, socket) do
+    # Reset all filter values to default/empty state
+    {:noreply, assign(socket,
+      search_term: "",
+      status_filter: "all"
+    )}
+  end
+
+  @impl true
   def handle_event("close_dropdown", _params, socket) do
     {:noreply, assign(socket, show_actions_dropdown: false)}
   end
@@ -274,13 +296,17 @@ defmodule AppWeb.DeviceControlLive do
 
   @impl true
     def handle_info({:device_value_append, entry}, socket) do
-      # add current timestamp to entry when value is updated
-      entry =
-        entry
-        |> Map.put("selected", Map.get(entry, "selected", false))
+      # Get existing device to preserve status and other fields
+      existing_device = Map.get(socket.assigns.device_value_map, entry["id"], %{})
+
+      # Merge new entry with existing device, preserving status and other fields
+      updated_entry =
+        existing_device
+        |> Map.merge(entry)
+        |> Map.put("selected", Map.get(existing_device, "selected", false))
         |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
 
-      device_value_map = Map.put(socket.assigns.device_value_map, entry["id"], entry)
+      device_value_map = Map.put(socket.assigns.device_value_map, entry["id"], updated_entry)
       device_value_list =
         device_value_map
         |> Map.values()
@@ -393,10 +419,16 @@ defmodule AppWeb.DeviceControlLive do
 
     1..device_count
     |> Enum.map(fn n ->
+      # Add some variety to device statuses for testing filters
+      status = case rem(n, 2) do
+        0 -> "🌐 Online"
+        _ -> "🔴 Offline"
+      end
+
       %{
         "id" => n,
         "location" => nil,
-        "status" => "TBD",
+        "status" => status,
         "battery" => nil,
         "frequency" => nil,
         "type" => nil,
@@ -407,11 +439,22 @@ defmodule AppWeb.DeviceControlLive do
     end)
   end
 
+
   @impl true
   def render(assigns) do
     ~H"""
     <div phx-click="close_dropdown">
-      <h1 style="margin-bottom: 40px">🛠 CONTROL PANEL</h1>
+      <div class="flex justify-between items-center mb-8">
+        <h1 class="text-3xl font-bold flex items-center gap-2">
+          <svg width="50" height="50" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M2 6C2 4.89543 2.89543 4 4 4H20C21.1046 4 22 4.89543 22 6V18C22 19.1046 21.1046 20 20 20H4C2.89543 20 2 19.1046 2 18V6Z" fill="white"/>
+            <path d="M8 8H16V16H8V8Z" fill="#1f2937"/>
+            <circle cx="12" cy="12" r="2" fill="white"/>
+            <path d="M6 2V4M18 2V4M6 20V22M18 20V22" stroke="white" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          LIVE VIEW
+        </h1>
+      </div>
 
       <%= if @message do %>
         <div style="margin: 8px 0; padding: 8px; border: 1px solid #999; background: #eef; display: flex; justify-content: space-between; align-items: center;">
@@ -419,37 +462,79 @@ defmodule AppWeb.DeviceControlLive do
           <button phx-click="clear_message">clear</button>
         </div>
       <% end %>
-      <div style="margin: 12px 0;">
-        <label>Number of Devices: {@device_count}</label>
+      <!-- Device Count Display -->
+      <div class="mb-4">
+        <div class="text-white text-lg font-medium">
+          Number of Devices: <span class="text-blue-400 font-bold">{@device_count}</span>
+        </div>
       </div>
 
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-        <h2 style="margin: 0;">Devices:</h2>
+      <!-- Search and Actions Row -->
+      <div class="flex justify-between items-center mb-4">
+        <div class="flex items-center gap-4">
+          <h2 class="text-white font-semibold">Devices:</h2>
 
-        <div class="dropdown" style="position: relative; display: inline-block;" phx-click="stop_propagation">
+          <!-- Search Input -->
+          <div class="relative">
+            <input
+              type="text"
+              placeholder="Search devices..."
+              class="pl-10 pr-4 py-2 bg-gray-700 text-white border border-gray-600 rounded-md w-80 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
+            />
+            <!-- Search Icon -->
+            <div class="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8"></circle>
+                <path d="m21 21-4.35-4.35"></path>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Filter Button -->
+          <button
+            phx-click="show_filters_modal"
+            class="bg-gray-600 hover:bg-gray-500 text-white px-3 py-2 rounded-md transition-colors flex items-center gap-2"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="4" y1="21" x2="4" y2="14"></line>
+              <line x1="4" y1="10" x2="4" y2="3"></line>
+              <line x1="12" y1="21" x2="12" y2="12"></line>
+              <line x1="12" y1="8" x2="12" y2="3"></line>
+              <line x1="20" y1="21" x2="20" y2="16"></line>
+              <line x1="20" y1="12" x2="20" y2="3"></line>
+              <line x1="1" y1="14" x2="7" y2="14"></line>
+              <line x1="9" y1="8" x2="15" y2="8"></line>
+              <line x1="17" y1="16" x2="23" y2="16"></line>
+            </svg>
+            Filter
+          </button>
+
+          <!-- Device Count Display -->
+          <div class="text-white text-sm">
+            Showing <strong>{@device_count}</strong> of <strong>{@device_count}</strong> devices
+          </div>
+        </div>
+
+        <!-- Actions Button -->
+        <div class="relative" phx-click="stop_propagation">
           <button
             phx-click="toggle_actions_dropdown"
-            class="btn btn-primary"
-            style="padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;"
+            class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md transition-colors"
           >
             Actions ▼
           </button>
 
           <%= if @show_actions_dropdown do %>
-            <div class="dropdown-content" style="position: absolute; right: 0; background-color: #f9f9f9; min-width: 180px; box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.2); z-index: 1; border-radius: 4px;">
+            <div class="absolute right-0 mt-2 bg-gray-700 min-w-48 shadow-lg z-10 rounded-md border border-gray-600">
               <button
                 phx-click="show_add_devices_modal"
-                style="width: 100%; padding: 12px 16px; text-align: left; border: none; background: none; cursor: pointer; border-bottom: 1px solid #ddd;"
-                onmouseover="this.style.backgroundColor='#e9ecef'"
-                onmouseout="this.style.backgroundColor='transparent'"
+                class="w-full px-4 py-3 text-left text-white hover:bg-gray-600 transition-colors border-b border-gray-600"
               >
                 ➕ Add Devices
               </button>
               <button
                 phx-click="remove_selected_devices"
-                style="width: 100%; padding: 12px 16px; text-align: left; border: none; background: none; cursor: pointer;"
-                onmouseover="this.style.backgroundColor='#e9ecef'"
-                onmouseout="this.style.backgroundColor='transparent'"
+                class="w-full px-4 py-3 text-left text-white hover:bg-gray-600 transition-colors"
               >
                 🗑️ Remove Selected
               </button>
@@ -458,83 +543,144 @@ defmodule AppWeb.DeviceControlLive do
         </div>
       </div>
 
-        <table class="device-table">
-          <thead>
-            <tr>
-              <%= for header <- @device_table_headers do %>
-                <th><%= header %></th>
-              <% end %>
-            </tr>
-          </thead>
+      <!-- Advanced Filtering Modal -->
+      <%= if @show_filters_modal do %>
+        <div class="fixed inset-0 bg-black/60 flex items-center justify-center z-50" phx-click="close_filters_modal">
+        <div class="bg-gray-800 rounded-lg p-6 w-full max-w-md shadow-xl border border-gray-600" phx-click="stop_propagation">
+          <div class="flex justify-between items-center mb-6">
+            <h3 class="text-xl font-bold text-white">Advanced Filtering</h3>
+            <button phx-click="close_filters_modal" class="text-gray-400 hover:text-white transition-colors">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
 
-          <tbody id="device-table-body" phx-update="replace">
-            <%= for entry <- @device_value_list do %>
-              <tr id={"device-#{entry["id"]}"}>
-                <td><%= entry["id"] %></td>
-                <td>TBD</td>
-                <%!-- TEMP: Hardcoded as online --%>
-                <td>🌐 Online</td>
-                <td>TBD</td>
-                <td>TBD</td>
-                <td>TBD</td>
-                <td><%= entry["value"] %></td>
-                <td><%= entry["last_updated"] %></td>
-                <td style="text-align: center;">
-                  <%!-- Checkbox still has bugs, will deal with later --%>
+            <div class="space-y-4">
+              <!-- Device ID Filter -->
+              <div>
+                <label class="block text-white text-sm font-medium mb-2">Device ID</label>
+                <div class="flex gap-2">
+                  <select class="bg-gray-700 text-white border border-gray-600 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="exact">Exact</option>
+                    <option value="contains">Contains</option>
+                    <option value="starts">Starts With</option>
+                  </select>
                   <input
-                    type="checkbox"
-                    phx-click="toggle_row"
-                    phx-value-id={entry["id"]}
-                    checked={entry["selected"]}
+                    type="text"
+                    placeholder="ID"
+                    value={@search_term}
+                    class="bg-gray-700 text-white border border-gray-600 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 flex-1"
                   />
-                </td>
+                </div>
+              </div>
+
+              <!-- Status Filter -->
+              <div>
+                <label class="block text-white text-sm font-medium mb-2">Status</label>
+                <select
+                  class="bg-gray-700 text-white border border-gray-600 rounded-md px-3 py-2 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  value={@status_filter}
+                >
+                  <option value="all">All</option>
+                  <option value="online">🌐 Online</option>
+                  <option value="offline">🔴 Offline</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="mt-6 flex gap-3">
+              <button phx-click="clear_filters" class="flex-1 bg-gray-600 hover:bg-gray-500 text-white font-medium py-2 px-4 rounded-md transition-colors">
+                Clear Selection
+              </button>
+              <button phx-click="close_filters_modal" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-md transition-colors">
+                Apply Filters
+              </button>
+            </div>
+          </div>
+        </div>
+      <% end %>
+
+
+        <div class="bg-gray-800 rounded-lg overflow-hidden">
+          <table class="w-full border-collapse">
+            <thead class="bg-gray-700">
+              <tr>
+                <%= for header <- @device_table_headers do %>
+                  <th class="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider border-r border-gray-600 last:border-r-0"><%= header %></th>
+                <% end %>
               </tr>
-            <% end %>
-          </tbody>
-        </table>
+            </thead>
+
+            <tbody id="device-table-body" phx-update="replace" class="bg-gray-800 divide-y divide-gray-700">
+              <%= for entry <- @device_value_list do %>
+                <tr id={"device-#{entry["id"]}"} class="hover:bg-gray-700 transition-colors">
+                  <td class="px-4 py-3 text-sm text-white border-r border-gray-600"><%= entry["id"] %></td>
+                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600">TBD</td>
+                  <td class="px-4 py-3 text-sm text-white border-r border-gray-600"><%= entry["status"] %></td>
+                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600">TBD</td>
+                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600">TBD</td>
+                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600">TBD</td>
+                  <td class="px-4 py-3 text-sm text-white border-r border-gray-600"><%= entry["value"] %></td>
+                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= entry["last_updated"] %></td>
+                  <td class="px-4 py-3 text-center">
+                    <input
+                      type="checkbox"
+                      phx-click="toggle_row"
+                      phx-value-id={entry["id"]}
+                      checked={entry["selected"]}
+                      class="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:ring-blue-500 focus:ring-2"
+                    />
+                  </td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
+        </div>
     </div>
 
     <%!-- Add Devices Modal --%>
     <%= if @show_add_devices_modal do %>
-      <div style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 1000; display: flex; justify-content: center; align-items: center;" phx-click="close_add_devices_modal">
-        <div style="background: white; padding: 25px; border-radius: 8px; max-width: 400px; width: 90%; box-shadow: 0 4px 6px rgba(0,0,0,0.1);" phx-click="stop_propagation">
-          <h3 style="margin: 0 0 20px 0; color: #333;">Add Devices</h3>
+      <div class="fixed inset-0 bg-black/60 flex items-center justify-center z-50" phx-click="close_add_devices_modal">
+        <div class="bg-gray-800 rounded-lg p-6 w-full max-w-md shadow-xl border border-gray-600" phx-click="stop_propagation">
+          <h3 class="text-xl font-bold text-white text-center mb-6">Add Devices</h3>
 
           <form phx-submit="add_devices">
             <%= for model <- @device_models do %>
-              <div style="margin: 12px 0; padding: 12px; border: 1px solid #ddd; border-radius: 6px;">
-                <div style="display: flex; justify-content: space-between; align-items: center;">
+              <div class="mb-4 p-4 bg-gray-700 border border-gray-600 rounded-lg">
+                <div class="flex justify-between items-center">
                   <div>
-                    <strong style="color: #333;"><%= model.name %></strong>
-                    <div style="font-size: 0.9em; color: #666; margin-top: 2px;">
+                    <strong class="text-white"><%= model.name %></strong>
+                    <div class="text-sm text-gray-300 mt-1">
                       <%= model.description %>
                     </div>
                   </div>
-                  <div style="display: flex; align-items: center;">
-                    <label style="margin-right: 8px; font-size: 0.9em;">Add:</label>
+                  <div class="flex items-center">
+                    <label class="text-white text-sm mr-2">Add:</label>
                     <input
                       name={"add_#{model.id}"}
                       type="number"
                       min="0"
                       value="0"
-                      style="padding: 4px; width: 60px; border: 1px solid #ccc; border-radius: 3px; text-align: center;"
+                      class="bg-gray-600 text-white border border-gray-500 rounded px-2 py-1 w-16 text-center focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
                   </div>
                 </div>
               </div>
             <% end %>
 
-            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+            <div class="flex justify-end gap-3 mt-6">
               <button
                 type="button"
                 phx-click="close_add_devices_modal"
-                style="padding: 8px 16px; background: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer;"
+                class="bg-gray-600 hover:bg-gray-500 text-white font-medium py-2 px-4 rounded-md transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                style="padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;"
+                class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-md transition-colors"
               >
                 Add Devices
               </button>
