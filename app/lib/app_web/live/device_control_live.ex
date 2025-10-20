@@ -492,7 +492,7 @@ defmodule AppWeb.DeviceControlLive do
                 <path d="m21 21-4.35-4.35"></path>
               </svg>
             </div>
-          </div>
+      </div>
 
           <!-- Filter Button -->
           <button
@@ -610,15 +610,15 @@ defmodule AppWeb.DeviceControlLive do
         <div class="bg-gray-800 rounded-lg overflow-hidden">
           <table class="w-full border-collapse">
             <thead class="bg-gray-700">
-              <tr>
-                <%= for header <- @device_table_headers do %>
+            <tr>
+              <%= for header <- @device_table_headers do %>
                   <th class="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider border-r border-gray-600 last:border-r-0"><%= header %></th>
-                <% end %>
-              </tr>
-            </thead>
+              <% end %>
+            </tr>
+          </thead>
 
             <tbody id="device-table-body" phx-update="replace" class="bg-gray-800 divide-y divide-gray-700">
-              <%= for entry <- @device_value_list do %>
+            <%= for entry <- @device_value_list do %>
                 <tr id={"device-#{entry["id"]}"} class="hover:bg-gray-700 transition-colors">
                   <td class="px-4 py-3 text-sm text-white border-r border-gray-600"><%= entry["id"] %></td>
                   <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600">TBD</td>
@@ -629,18 +629,18 @@ defmodule AppWeb.DeviceControlLive do
                   <td class="px-4 py-3 text-sm text-white border-r border-gray-600"><%= entry["value"] %></td>
                   <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= entry["last_updated"] %></td>
                   <td class="px-4 py-3 text-center">
-                    <input
-                      type="checkbox"
-                      phx-click="toggle_row"
-                      phx-value-id={entry["id"]}
-                      checked={entry["selected"]}
+                  <input
+                    type="checkbox"
+                    phx-click="toggle_row"
+                    phx-value-id={entry["id"]}
+                    checked={entry["selected"]}
                       class="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:ring-blue-500 focus:ring-2"
-                    />
-                  </td>
-                </tr>
-              <% end %>
-            </tbody>
-          </table>
+                  />
+                </td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
         </div>
     </div>
 
