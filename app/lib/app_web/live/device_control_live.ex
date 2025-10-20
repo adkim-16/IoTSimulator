@@ -62,6 +62,11 @@ defmodule AppWeb.DeviceControlLive do
       |> Enum.map(&{&1["id"], &1})
       |> Enum.into(%{})
 
+    # Pagination state
+    current_page = 1
+    page_size = 30
+    pagination_result = paginate_devices(device_value_list, current_page, page_size)
+
     {:ok,
       assign(socket,
         simulation_id: simulation_id,
@@ -77,8 +82,29 @@ defmodule AppWeb.DeviceControlLive do
         # current_user: current_user,
         device_table_headers: device_table_headers,
         device_value_map: device_value_map,
-        device_value_list: device_value_list
+        device_value_list: pagination_result.devices,
+        all_devices: device_value_list,
+        current_page: current_page,
+        page_size: page_size,
+        total_pages: pagination_result.total_pages,
+        total_devices: pagination_result.total_devices
       )}
+  end
+
+  # Pagination helper function
+  defp paginate_devices(device_list, page, page_size) do
+    total_devices = length(device_list)
+    total_pages = max(1, div(total_devices, page_size) + if(rem(total_devices, page_size) > 0, do: 1, else: 0))
+    offset = (page - 1) * page_size
+
+    paginated_list = device_list |> Enum.slice(offset, page_size)
+
+    %{
+      devices: paginated_list,
+      current_page: page,
+      total_pages: total_pages,
+      total_devices: total_devices
+    }
   end
 
   # Helper function to load simulation state from database
@@ -273,6 +299,38 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
+  def handle_event("next_page", _params, socket) do
+    if socket.assigns.current_page < socket.assigns.total_pages do
+      new_page = socket.assigns.current_page + 1
+      pagination_result = paginate_devices(socket.assigns.all_devices, new_page, socket.assigns.page_size)
+
+      {:noreply, assign(socket,
+        current_page: new_page,
+        device_value_list: pagination_result.devices,
+        total_pages: pagination_result.total_pages
+      )}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def handle_event("prev_page", _params, socket) do
+    if socket.assigns.current_page > 1 do
+      new_page = socket.assigns.current_page - 1
+      pagination_result = paginate_devices(socket.assigns.all_devices, new_page, socket.assigns.page_size)
+
+      {:noreply, assign(socket,
+        current_page: new_page,
+        device_value_list: pagination_result.devices,
+        total_pages: pagination_result.total_pages
+      )}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
     def handle_info({:device_value_append, entry}, socket) do
       # add current timestamp to entry when value is updated
       entry =
@@ -281,15 +339,21 @@ defmodule AppWeb.DeviceControlLive do
         |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
 
       device_value_map = Map.put(socket.assigns.device_value_map, entry["id"], entry)
-      device_value_list =
+      all_devices =
         device_value_map
         |> Map.values()
         |> Enum.sort_by(& &1["id"])
 
+      # Re-paginate with current page
+      pagination_result = paginate_devices(all_devices, socket.assigns.current_page, socket.assigns.page_size)
+
       {:noreply,
         assign(socket,
           device_value_map: device_value_map,
-          device_value_list: device_value_list
+          all_devices: all_devices,
+          device_value_list: pagination_result.devices,
+          total_pages: pagination_result.total_pages,
+          total_devices: pagination_result.total_devices
         )}
     end
 
@@ -456,6 +520,35 @@ defmodule AppWeb.DeviceControlLive do
             </div>
           <% end %>
         </div>
+      </div>
+
+      <!-- Pagination Controls -->
+      <div class="flex justify-between items-center mb-6 px-6 py-4 bg-white border border-gray-200 rounded-xl shadow-sm">
+        <button
+          phx-click="prev_page"
+          disabled={@current_page == 1}
+          class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 bg-gray-50 border border-gray-300 rounded-lg hover:bg-gray-100 hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:bg-gray-100 disabled:text-gray-400 disabled:border-gray-200 disabled:cursor-not-allowed transition-all duration-200"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+          </svg>
+          Previous
+        </button>
+
+        <div class="flex items-center gap-6">
+          <span class="text-sm font-medium text-gray-600 mx-2">Page <%= @current_page % of <%= @total_pages %></span>
+        </div>
+
+        <button
+          phx-click="next_page"
+          disabled={@current_page == @total_pages}
+          class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 bg-gray-50 border border-gray-300 rounded-lg hover:bg-gray-100 hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:bg-gray-100 disabled:text-gray-400 disabled:border-gray-200 disabled:cursor-not-allowed transition-all duration-200"
+        >
+          Next
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+          </svg>
+        </button>
       </div>
 
         <table class="device-table">
