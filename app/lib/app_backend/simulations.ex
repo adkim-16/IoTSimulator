@@ -8,6 +8,7 @@ defmodule AppBackend.Simulations do
   alias AppBackend.Repo
   alias AppBackend.Simulations.Simulation
   alias AppBackend.DockerManager
+  alias AppBackend.Filtering
 
   @doc """
   Starts a simulation (if not already running)
@@ -36,6 +37,39 @@ defmodule AppBackend.Simulations do
   """
   def list_simulations() do
     Repo.all(Simulation)
+  end
+
+  @doc """
+  Gets simulations with filtering, sorting, and pagination options.
+
+  ## Options
+
+  - `:filters` - Map of filters to apply (search, status, date_from, date_to)
+  - `:sort_by` - Field to sort by (name, created_at, updated_at)
+  - `:sort_direction` - Sort direction ("asc" or "desc")
+  - `:page` - Page number for pagination
+  - `:page_size` - Number of items per page
+
+  ## Examples
+
+      iex> list_simulations_with_filters(%{filters: %{search: "office"}})
+      # Returns simulations with "office" in the name
+
+      iex> list_simulations_with_filters(%{sort_by: "created_at", sort_direction: "desc"})
+      # Returns simulations sorted by creation date descending
+  """
+  def list_simulations_with_filters(options \\ %{}) do
+    filters = Map.get(options, :filters, %{})
+    sort_by = Map.get(options, :sort_by)
+    sort_direction = Map.get(options, :sort_direction, "asc")
+    page = Map.get(options, :page, 1)
+    page_size = Map.get(options, :page_size, 50)
+
+    Simulation
+    |> Filtering.apply_filters(filters)
+    |> Filtering.apply_sorting(sort_by, sort_direction)
+    |> Filtering.apply_pagination(page, page_size)
+    |> Repo.all()
   end
 
   @doc """

@@ -27,7 +27,12 @@ defmodule AppWeb.SimulationManagementLive do
        message: nil,
        starting_simulation_id: nil,
        stopping_simulation_id: nil,
-       show_add_modal: false
+       show_add_modal: false,
+       # Filtering state
+       search_term: "",
+       sort_by: "name",
+       sort_direction: "asc",
+       show_filters_modal: false
      )}
   end
 
@@ -415,5 +420,82 @@ defmodule AppWeb.SimulationManagementLive do
       <% end %>
     </div>
     """
+  end
+
+  # -- Filtering events --
+  @impl true
+  def handle_event("show_filters_modal", _params, socket) do
+    {:noreply, assign(socket, show_filters_modal: true)}
+  end
+
+  @impl true
+  def handle_event("close_filters_modal", _params, socket) do
+    {:noreply, assign(socket, show_filters_modal: false)}
+  end
+
+  @impl true
+  def handle_event("apply_simulation_filters", params, socket) do
+    search_term = params["search_term"] || ""
+    sort_by = params["sort_by"] || "name"
+    sort_direction = params["sort_direction"] || "asc"
+
+    # Apply backend filtering
+    filtered_simulations = Simulations.list_simulations_with_filters(%{
+      filters: %{search: search_term},
+      sort_by: sort_by,
+      sort_direction: sort_direction
+    })
+
+    {:noreply, assign(socket,
+      search_term: search_term,
+      sort_by: sort_by,
+      sort_direction: sort_direction,
+      simulations: filtered_simulations,
+      show_filters_modal: false
+    )}
+  end
+
+  @impl true
+  def handle_event("search_change", %{"value" => search_term}, socket) do
+    # Apply real-time filtering as user types
+    filtered_simulations = Simulations.list_simulations_with_filters(%{
+      filters: %{search: search_term},
+      sort_by: socket.assigns.sort_by,
+      sort_direction: socket.assigns.sort_direction
+    })
+
+    {:noreply, assign(socket,
+      search_term: search_term,
+      simulations: filtered_simulations
+    )}
+  end
+
+  @impl true
+  def handle_event("sort_change", %{"sort_by" => sort_by, "sort_direction" => sort_direction}, socket) do
+    # Apply sorting
+    filtered_simulations = Simulations.list_simulations_with_filters(%{
+      filters: %{search: socket.assigns.search_term},
+      sort_by: sort_by,
+      sort_direction: sort_direction
+    })
+
+    {:noreply, assign(socket,
+      sort_by: sort_by,
+      sort_direction: sort_direction,
+      simulations: filtered_simulations
+    )}
+  end
+
+  @impl true
+  def handle_event("clear_simulation_filters", _params, socket) do
+    # Reset all filter values to default/empty state
+    all_simulations = Simulations.list_simulations()
+
+    {:noreply, assign(socket,
+      search_term: "",
+      sort_by: "name",
+      sort_direction: "asc",
+      simulations: all_simulations
+    )}
   end
 end

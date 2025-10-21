@@ -9,6 +9,7 @@ defmodule AppWeb.DeviceControlLive do
   use AppWeb, :live_view
   alias AppBackend.Simulations
   alias AppBackend.Simulations.Simulation
+  alias AppBackend.Devices
   require Logger
 
   @impl true
@@ -78,8 +79,11 @@ defmodule AppWeb.DeviceControlLive do
         device_table_headers: device_table_headers,
         device_value_map: device_value_map,
         device_value_list: device_value_list,
+        # Store original unfiltered devices
+        original_device_value_map: device_value_map,
         show_filters_modal: false,
         search_term: "",
+        search_type: "contains",
         status_filter: "all"
       )}
   end
@@ -277,10 +281,93 @@ defmodule AppWeb.DeviceControlLive do
 
   @impl true
   def handle_event("clear_filters", _params, socket) do
+    # Get all devices from the original unfiltered map
+    all_devices = Map.values(socket.assigns.original_device_value_map)
+
     # Reset all filter values to default/empty state
     {:noreply, assign(socket,
       search_term: "",
-      status_filter: "all"
+      search_type: "contains",
+      status_filter: "all",
+      device_value_list: all_devices,
+      device_value_map: socket.assigns.original_device_value_map
+    )}
+  end
+
+  @impl true
+  def handle_event("apply_filters", params, socket) do
+    search_term = params["search_term"] || ""
+    search_type = params["search_type"] || "contains"
+    status_filter = params["status_filter"] || "all"
+
+    # Get all devices from the original unfiltered map
+    all_devices = Map.values(socket.assigns.original_device_value_map)
+
+    # Apply backend filtering to all devices
+    filtered_devices = AppBackend.Devices.filter_devices(
+      all_devices,
+      %{search_term: search_term, search_type: search_type, status_filter: status_filter}
+    )
+
+    # Convert back to map format for consistency
+    filtered_device_map =
+      filtered_devices
+      |> Enum.map(fn device -> {device["id"], device} end)
+      |> Enum.into(%{})
+
+    {:noreply, assign(socket,
+      search_term: search_term,
+      search_type: search_type,
+      status_filter: status_filter,
+      device_value_list: filtered_devices,
+      device_value_map: filtered_device_map,
+      show_filters_modal: false
+    )}
+  end
+
+  @impl true
+  def handle_event("search_change", %{"value" => search_term}, socket) do
+    # Get all devices from the original unfiltered map
+    all_devices = Map.values(socket.assigns.original_device_value_map)
+
+    # Apply real-time filtering as user types
+    filtered_devices = AppBackend.Devices.filter_devices(
+      all_devices,
+      %{search_term: search_term, search_type: socket.assigns.search_type, status_filter: socket.assigns.status_filter}
+    )
+
+    filtered_device_map =
+      filtered_devices
+      |> Enum.map(fn device -> {device["id"], device} end)
+      |> Enum.into(%{})
+
+    {:noreply, assign(socket,
+      search_term: search_term,
+      device_value_list: filtered_devices,
+      device_value_map: filtered_device_map
+    )}
+  end
+
+  @impl true
+  def handle_event("status_filter_change", %{"value" => status_filter}, socket) do
+    # Get all devices from the original unfiltered map
+    all_devices = Map.values(socket.assigns.original_device_value_map)
+
+    # Apply status filtering
+    filtered_devices = AppBackend.Devices.filter_devices(
+      all_devices,
+      %{search_term: socket.assigns.search_term, status_filter: status_filter}
+    )
+
+    filtered_device_map =
+      filtered_devices
+      |> Enum.map(fn device -> {device["id"], device} end)
+      |> Enum.into(%{})
+
+    {:noreply, assign(socket,
+      status_filter: status_filter,
+      device_value_list: filtered_devices,
+      device_value_map: filtered_device_map
     )}
   end
 
@@ -310,16 +397,26 @@ defmodule AppWeb.DeviceControlLive do
         |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
         |> Map.put("status", Map.get(existing_device, "status", "🔴 Offline"))  # Default status for new devices
 
-      device_value_map = Map.put(socket.assigns.device_value_map, entry["id"], updated_entry)
-      device_value_list =
-        device_value_map
-        |> Map.values()
-        |> Enum.sort_by(& &1["id"])
+      # Update both the current filtered map and the original unfiltered map
+      updated_device_value_map = Map.put(socket.assigns.device_value_map, entry["id"], updated_entry)
+      updated_original_device_value_map = Map.put(socket.assigns.original_device_value_map, entry["id"], updated_entry)
+
+      # Apply current filters to the updated original map
+      filtered_devices = AppBackend.Devices.filter_devices(
+        Map.values(updated_original_device_value_map),
+        %{search_term: socket.assigns.search_term, status_filter: socket.assigns.status_filter}
+      )
+
+      filtered_device_map =
+        filtered_devices
+        |> Enum.map(fn device -> {device["id"], device} end)
+        |> Enum.into(%{})
 
       {:noreply,
         assign(socket,
-          device_value_map: device_value_map,
-          device_value_list: device_value_list
+          device_value_map: filtered_device_map,
+          device_value_list: filtered_devices,
+          original_device_value_map: updated_original_device_value_map
         )}
     end
 
@@ -429,15 +526,28 @@ defmodule AppWeb.DeviceControlLive do
         _ -> "🔴 Offline"
       end
 
+      # Create more realistic device data for testing
+      device_type = case rem(n, 2) do
+        0 -> "hvac_fan_001"
+        _ -> "air_sensor_001"
+      end
+
+      location = case rem(n, 4) do
+        0 -> "Office Floor 1"
+        1 -> "Office Floor 2"
+        2 -> "Conference Room A"
+        _ -> "Server Room"
+      end
+
       %{
         "id" => n,
-        "location" => nil,
+        "location" => location,
         "status" => status,
-        "battery" => nil,
-        "frequency" => nil,
-        "type" => nil,
-        "value" => nil,
-        "last_updated" => nil,
+        "battery" => "#{rem(n, 100)}%",
+        "frequency" => "#{50 + rem(n, 30)}Hz",
+        "type" => device_type,
+        "value" => "#{20 + rem(n, 60)}",
+        "last_updated" => DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"),
         "selected" => false
       }
     end)
@@ -483,6 +593,9 @@ defmodule AppWeb.DeviceControlLive do
             <input
               type="text"
               placeholder="Search devices..."
+              value={@search_term}
+              phx-change="search_change"
+              phx-debounce="150"
               class="pl-10 pr-4 py-2 bg-gray-700 text-white border border-gray-600 rounded-md w-80 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
             />
             <!-- Search Icon -->
@@ -561,47 +674,53 @@ defmodule AppWeb.DeviceControlLive do
             </button>
           </div>
 
-            <div class="space-y-4">
-              <!-- Device ID Filter -->
-              <div>
-                <label class="block text-white text-sm font-medium mb-2">Device ID</label>
-                <div class="flex gap-2">
-                  <select class="bg-gray-700 text-white border border-gray-600 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <option value="exact">Exact</option>
-                    <option value="contains">Contains</option>
-                    <option value="starts">Starts With</option>
+            <form phx-submit="apply_filters">
+              <div class="space-y-4">
+                <!-- Search Term with Options -->
+                <div>
+                  <label class="block text-white text-sm font-medium mb-2">Search Term</label>
+                  <div class="flex gap-2">
+                    <select
+                      name="search_type"
+                      class="bg-gray-700 text-white border border-gray-600 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="contains" selected={@search_type == "contains"}>Contains</option>
+                      <option value="starts_with" selected={@search_type == "starts_with"}>Starts With</option>
+                      <option value="ends_with" selected={@search_type == "ends_with"}>Ends With</option>
+                    </select>
+                    <input
+                      type="text"
+                      name="search_term"
+                      placeholder="Enter search term..."
+                      value={@search_term}
+                      class="bg-gray-700 text-white border border-gray-600 rounded-md px-3 py-2 text-sm flex-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                </div>
+
+                <!-- Status Filter -->
+                <div>
+                  <label class="block text-white text-sm font-medium mb-2">Status</label>
+                  <select
+                    name="status_filter"
+                    class="bg-gray-700 text-white border border-gray-600 rounded-md px-3 py-2 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="all" selected={@status_filter == "all"}>All</option>
+                    <option value="online" selected={@status_filter == "online"}>🌐 Online</option>
+                    <option value="offline" selected={@status_filter == "offline"}>🔴 Offline</option>
                   </select>
-                  <input
-                    type="text"
-                    placeholder="ID"
-                    value={@search_term}
-                    class="bg-gray-700 text-white border border-gray-600 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 flex-1"
-                  />
                 </div>
               </div>
 
-              <!-- Status Filter -->
-              <div>
-                <label class="block text-white text-sm font-medium mb-2">Status</label>
-                <select
-                  class="bg-gray-700 text-white border border-gray-600 rounded-md px-3 py-2 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  value={@status_filter}
-                >
-                  <option value="all">All</option>
-                  <option value="online">🌐 Online</option>
-                  <option value="offline">🔴 Offline</option>
-                </select>
+              <div class="mt-6 flex gap-3">
+                <button type="button" phx-click="clear_filters" class="flex-1 bg-gray-600 hover:bg-gray-500 text-white font-medium py-2 px-4 rounded-md transition-colors">
+                  Clear Filters
+                </button>
+                <button type="submit" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-md transition-colors">
+                  Apply Filters
+                </button>
               </div>
-            </div>
-
-            <div class="mt-6 flex gap-3">
-              <button phx-click="clear_filters" class="flex-1 bg-gray-600 hover:bg-gray-500 text-white font-medium py-2 px-4 rounded-md transition-colors">
-                Clear Selection
-              </button>
-              <button phx-click="close_filters_modal" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-md transition-colors">
-                Apply Filters
-              </button>
-            </div>
+            </form>
           </div>
         </div>
       <% end %>

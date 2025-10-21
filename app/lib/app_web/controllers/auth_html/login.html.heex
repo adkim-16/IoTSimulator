@@ -1,7 +1,12 @@
 <body style="background: #34393D; font-family: Arial, sans-serif;">
-<div style="max-width: 400px; margin: 50px auto; padding: 20px; border: 1px solid #ddd; border-radius: 8px; background: white; text-align: center;">
-  <h2 style=" margin-bottom: 5px; color: black">Welcome</h2>
-  <p style="margin-bottom: 30px; font-weight: lighter; color: black">Sign in to access your simulation</p>
+<style>
+  input::placeholder {
+    color: #888 !important;
+  }
+</style>
+<div style="max-width: 400px; margin: 50px auto; padding: 20px; border: 1px solid #555; border-radius: 8px; background: #2a2d31; text-align: center;">
+  <h2 style=" margin-bottom: 5px; color: white">Welcome</h2>
+  <p style="margin-bottom: 30px; font-weight: lighter; color: #ccc">Sign in to access your simulation</p>
 
   <%= if @flash[:error] do %>
     <div style="background: #fee; color: #c33; padding: 10px; margin-bottom: 20px; border-radius: 4px;">
@@ -28,7 +33,7 @@
         name="username" 
         placeholder="Enter username"
         required 
-        style="width: 100%; box-sizing: border-box; padding: 10px 10px 10px 40px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px;"
+        style="width: 100%; box-sizing: border-box; padding: 10px 10px 10px 40px; border: 1px solid #555; border-radius: 4px; font-size: 14px; background: #1a1d21; color: white;"
         onfocus="this.placeholder=''" onblur="if(this.value==='') {this.placeholder='Enter username'}"
       />
     </div>
@@ -43,7 +48,7 @@
         name="password" 
         placeholder="Enter password"
         required 
-        style="width: 100%; box-sizing: border-box; padding: 10px 10px 10px 40px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px;"
+        style="width: 100%; box-sizing: border-box; padding: 10px 10px 10px 40px; border: 1px solid #555; border-radius: 4px; font-size: 14px; background: #1a1d21; color: white;"
         onfocus="this.placeholder=''" onblur="if(this.value==='') {this.placeholder='Enter password'}"
       />
 
