@@ -820,15 +820,12 @@ defmodule AppWeb.DeviceControlLive do
       <% end %>
 
 
-        <div class="bg-gray-800 rounded-lg overflow-hidden">
-          <table class="w-full border-collapse">
-            <thead class="bg-gray-700">
       <!-- Pagination Controls -->
-      <div class="flex justify-between items-center mb-6 px-6 py-4 bg-white border border-gray-200 rounded-xl shadow-sm">
+      <div class="flex justify-between items-center mb-6">
         <button
           phx-click="prev_page"
           disabled={@current_page == 1}
-          class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 bg-gray-50 border border-gray-300 rounded-lg hover:bg-gray-100 hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:bg-gray-100 disabled:text-gray-400 disabled:border-gray-200 disabled:cursor-not-allowed transition-all duration-200"
+          class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-gray-700 border border-gray-600 rounded-lg hover:bg-gray-600 hover:border-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-gray-800 disabled:bg-gray-800 disabled:text-gray-500 disabled:border-gray-700 disabled:cursor-not-allowed transition-all duration-200"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
@@ -837,13 +834,13 @@ defmodule AppWeb.DeviceControlLive do
         </button>
 
         <div class="flex items-center gap-6">
-          <span class="text-sm font-medium text-gray-600 mx-2">Page <%= @current_page % of <%= @total_pages %></span>
+          <span class="text-sm font-medium text-gray-300">Page <%= @current_page %> of <%= @total_pages %></span>
         </div>
 
         <button
           phx-click="next_page"
           disabled={@current_page == @total_pages}
-          class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 bg-gray-50 border border-gray-300 rounded-lg hover:bg-gray-100 hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:bg-gray-100 disabled:text-gray-400 disabled:border-gray-200 disabled:cursor-not-allowed transition-all duration-200"
+          class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-gray-700 border border-gray-600 rounded-lg hover:bg-gray-600 hover:border-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-gray-800 disabled:bg-gray-800 disabled:text-gray-500 disabled:border-gray-700 disabled:cursor-not-allowed transition-all duration-200"
         >
           Next
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -852,14 +849,15 @@ defmodule AppWeb.DeviceControlLive do
         </button>
       </div>
 
-        <table class="device-table">
-          <thead>
-            <tr>
-              <%= for header <- @device_table_headers do %>
-                  <th class="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider border-r border-gray-600 last:border-r-0"><%= header %></th>
-              <% end %>
-            </tr>
-          </thead>
+        <div class="bg-gray-800 rounded-lg overflow-hidden">
+          <table class="w-full border-collapse">
+            <thead class="bg-gray-700">
+              <tr>
+                <%= for header <- @device_table_headers do %>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider border-r border-gray-600 last:border-r-0"><%= header %></th>
+                <% end %>
+              </tr>
+            </thead>
 
             <tbody id="device-table-body" phx-update="replace" class="bg-gray-800 divide-y divide-gray-700">
             <%= for entry <- @device_value_list do %>
