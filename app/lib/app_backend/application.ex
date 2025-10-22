@@ -17,6 +17,8 @@ defmodule AppBackend.Application do
       AppBackend.Repo,
       {DNSCluster, query: Application.get_env(:app_backend, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: AppBackend.PubSub},
+      {Registry, keys: :unique, name: AppBackend.SimulationRegistry},
+      AppBackend.SimulationSupervisor,
       AppBackend.MQTT.ClientSupervisor,
       AppWeb.Endpoint
     ]
