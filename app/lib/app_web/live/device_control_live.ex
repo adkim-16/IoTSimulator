@@ -12,6 +12,8 @@ defmodule AppWeb.DeviceControlLive do
   alias AppBackend.Devices
   require Logger
 
+  @page_size 30
+
   @impl true
   def mount(%{"sim" => simulation_id}, _session, socket) do
     if connected?(socket) do
@@ -48,78 +50,89 @@ defmodule AppWeb.DeviceControlLive do
         end)
     end
 
-    # Initialize pagination
-    page_size = 30
-    pagination_result = paginate_devices(state.device_value_list, 1, page_size)
+    # Calculate pagination
+    total_devices = length(state.device_value_list)
+    total_pages = max(1, ceil(total_devices / @page_size))
+    paginated_list = Enum.take(state.device_value_list, @page_size)
 
-    {:ok,
-      assign(socket,
-        simulation_id: simulation_id,
-        device_count: state.device_count,
-        device_status: state.device_status,
-        new_device_count: state.device_count,
-        loading: false,
-        message: nil,
-        show_actions_dropdown: false,
-        show_add_devices_modal: false,
-        device_models: device_models,
-        add_device_quantities: %{},
-        device_table_headers: device_table_headers,
-        device_value_map: state.device_value_map,
-        device_value_list: state.device_value_list,
-        paginated_device_list: pagination_result.devices,
-        all_devices: state.device_value_list,
-        current_page: 1,
-        total_pages: pagination_result.total_pages,
-        total_devices: pagination_result.total_devices,
-        original_device_value_map: state.device_value_map,
-        show_filters_modal: false,
-        search_term: "",
-        search_type: "contains",
-        status_filter: "all"
-      )}
+    {:ok, assign(socket,
+      simulation_id: simulation_id,
+      device_count: state.device_count,
+      device_status: state.device_status,
+      new_device_count: state.device_count,
+      loading: false,
+      message: nil,
+      show_actions_dropdown: false,
+      show_add_devices_modal: false,
+      device_models: device_models,
+      add_device_quantities: %{},
+      device_table_headers: device_table_headers,
+      device_value_map: state.device_value_map,
+      device_value_list: paginated_list,
+      all_devices: state.device_value_list,
+      original_device_value_map: state.device_value_map,
+      current_page: 1,
+      total_pages: total_pages,
+      page_size: @page_size,
+      total_devices: total_devices,
+      show_filters_modal: false,
+      search_term: "",
+      search_type: "contains",
+      status_filter: "all"
+    )}
   end
 
   @impl true
   def handle_info({:state_updated, new_state}, socket) do
+    # Apply current filters to new state
+    filtered_devices = apply_filters(
+      new_state.device_value_list,
+      socket.assigns.search_term,
+      socket.assigns.search_type,
+      socket.assigns.status_filter
+    )
+
+    total_devices = length(filtered_devices)
+    total_pages = max(1, ceil(total_devices / socket.assigns.page_size))
+
+    # Recalculate current page if needed
+    current_page = min(socket.assigns.current_page, total_pages)
+
+    paginated_list = paginate_list(filtered_devices, current_page, socket.assigns.page_size)
+
     {:noreply, assign(socket,
       device_value_map: new_state.device_value_map,
-      device_value_list: new_state.device_value_list,
-      device_count: new_state.device_count
+      device_value_list: paginated_list,
+      all_devices: filtered_devices,
+      original_device_value_map: new_state.device_value_map,
+      device_count: new_state.device_count,
+      total_pages: total_pages,
+      total_devices: total_devices,
+      current_page: current_page
     )}
   end
 
-  # Pagination helper function
-  defp paginate_devices(device_list, page, page_size) do
-    total_devices = length(device_list)
-    total_pages = max(1, ceil(total_devices / page_size))
-    offset = (page - 1) * page_size
+  @impl true
+  def handle_event("next_page", _params, socket) do
+    if socket.assigns.current_page < socket.assigns.total_pages do
+      new_page = socket.assigns.current_page + 1
+      paginated_list = paginate_list(socket.assigns.all_devices, new_page, socket.assigns.page_size)
 
-    paginated_devices =
-      device_list
-      |> Enum.drop(offset)
-      |> Enum.take(page_size)
-
-    %{
-      devices: paginated_devices,
-      total_pages: total_pages,
-      total_devices: total_devices
-    }
+      {:noreply, assign(socket, current_page: new_page, device_value_list: paginated_list)}
+    else
+      {:noreply, socket}
+    end
   end
 
-  # Helper function to load simulation state from database
-  defp load_simulation_state(simulation_id) do
-    case AppBackend.Simulations.get_simulation(simulation_id) do
-      nil ->
-        %{device_count: 0, device_status: []}
+  @impl true
+  def handle_event("prev_page", _params, socket) do
+    if socket.assigns.current_page > 1 do
+      new_page = socket.assigns.current_page - 1
+      paginated_list = paginate_list(socket.assigns.all_devices, new_page, socket.assigns.page_size)
 
-      simulation ->
-        Logger.info("Loaded simulation state for #{simulation_id}")
-
-        %{
-          device_count: Simulation.device_count(simulation),
-          device_status: []
-        }
+      {:noreply, assign(socket, current_page: new_page, device_value_list: paginated_list)}
+    else
+      {:noreply, socket}
     end
   end
 
@@ -140,10 +153,8 @@ defmodule AppWeb.DeviceControlLive do
 
   @impl true
   def handle_event("add_devices", params, socket) do
-    require Logger
     Logger.info("Add devices event received with params: #{inspect(params)}")
 
-    # Extract device quantities from form params
     add_quantities =
       socket.assigns.device_models
       |> Enum.map(fn model ->
@@ -156,204 +167,95 @@ defmodule AppWeb.DeviceControlLive do
       |> Enum.filter(& &1)
       |> Enum.into(%{})
 
-    Logger.info("Parsed add quantities: #{inspect(add_quantities)}")
-
     if map_size(add_quantities) > 0 do
-      # Get current simulation and update model quantities
       case AppBackend.Simulations.get_simulation(socket.assigns.simulation_id) do
         nil ->
-          Logger.error("Simulation not found for ID: #{socket.assigns.simulation_id}")
           {:noreply, assign(socket, message: "Simulation not found", show_add_devices_modal: false)}
 
         simulation ->
-          Logger.info("Found simulation: #{inspect(simulation)}")
-          # Calculate new model quantities
           new_model_quantities =
             Enum.reduce(add_quantities, simulation.model_quantities, fn {model_id, add_count}, acc ->
-              current_count = Map.get(acc, model_id, 0)
-              Map.put(acc, model_id, current_count + add_count)
+              Map.put(acc, model_id, Map.get(acc, model_id, 0) + add_count)
             end)
 
-          Logger.info("New model quantities: #{inspect(new_model_quantities)}")
-
-          # Update simulation in database
           case AppBackend.Simulations.update_simulation(simulation.id, %{model_quantities: new_model_quantities}) do
             {:ok, updated_simulation} ->
-              Logger.info("Successfully updated simulation: #{inspect(updated_simulation)}")
-            # Send MQTT command to update device count
-            new_total_count = AppBackend.Simulations.Simulation.device_count(updated_simulation)
-            AppBackend.MQTT.Publisher.set_device_count(socket.assigns.simulation_id, new_total_count)
+              new_total_count = AppBackend.Simulations.Simulation.device_count(updated_simulation)
+              AppBackend.MQTT.Publisher.set_device_count(socket.assigns.simulation_id, new_total_count)
+              AppBackend.SimulationState.update_device_count(socket.assigns.simulation_id, new_total_count)
+              Phoenix.PubSub.broadcast(AppBackend.PubSub, "simulations", {:simulation_updated, updated_simulation})
 
-            # Update the GenServer state
-            AppBackend.SimulationState.update_device_count(socket.assigns.simulation_id, new_total_count)
-
-            # Broadcast update to simulation management page
-            Phoenix.PubSub.broadcast(AppBackend.PubSub, "simulations", {:simulation_updated, updated_simulation})
-
-            # Add new devices while preserving existing device states
-            # Use the current filtered devices to preserve their state
-            existing_devices = Map.values(socket.assigns.device_value_map)
-            new_device_count = new_total_count - socket.assigns.device_count
-
-            new_devices = if new_device_count > 0 do
-              # Generate new devices with IDs starting from the highest existing ID + 1
-              max_existing_id = existing_devices |> Enum.map(& &1["id"]) |> Enum.max(fn -> 0 end)
-
-              (max_existing_id + 1)..(max_existing_id + new_device_count)
-              |> Enum.map(fn n ->
-                status = case rem(n, 2) do
-                  0 -> "🌐 Online"
-                  _ -> "🔴 Offline"
-                end
-
-                device_type = case rem(n, 2) do
-                  0 -> "hvac_fan_001"
-                  _ -> "air_sensor_001"
-                end
-
-                location = case rem(n, 4) do
-                  0 -> "Office Floor 1"
-                  1 -> "Office Floor 2"
-                  2 -> "Conference Room A"
-                  _ -> "Server Room"
-                end
-
-                %{
-                  "id" => n,
-                  "location" => location,
-                  "status" => status,
-                  "battery" => "#{rem(n, 100)}%",
-                  "frequency" => "#{50 + rem(n, 30)}Hz",
-                  "type" => device_type,
-                  "value" => nil,
-                  "last_updated" => nil,
-                  "selected" => false
-                }
-              end)
-            else
-              []
-            end
-
-            # Combine existing devices (with preserved state) and new devices, then sort by ID
-            updated_device_list = (existing_devices ++ new_devices) |> Enum.sort_by(& &1["id"])
-            updated_device_map = updated_device_list |> Enum.map(&{&1["id"], &1}) |> Enum.into(%{})
-
-            filtered_devices = AppBackend.Devices.filter_devices(
-              updated_device_list,
-              %{search_term: socket.assigns.search_term, status_filter: socket.assigns.status_filter}
-            ) |> Enum.sort_by(& &1["id"])
-
-            filtered_device_map = filtered_devices |> Enum.map(&{&1["id"], &1}) |> Enum.into(%{})
-            pagination_result = paginate_devices(filtered_devices, 1, socket.assigns.page_size)
-
-            {:noreply,
-              assign(socket,
+              {:noreply, assign(socket,
                 show_add_devices_modal: false,
                 add_device_quantities: %{},
-                message: "Added devices successfully!",
-                device_value_map: filtered_device_map,
-                device_value_list: pagination_result.devices,
-                original_device_value_map: updated_device_map,
-                all_devices: filtered_devices,
-                current_page: 1,
-                total_pages: pagination_result.total_pages,
-                total_devices: pagination_result.total_devices,
-                device_count: new_total_count
-              )
-            }
+                message: "Added devices successfully!"
+              )}
 
             {:error, changeset} ->
-              Logger.error("Failed to update simulation: #{inspect(changeset)}")
               {:noreply, assign(socket, message: "Failed to add devices: #{inspect(changeset.errors)}", show_add_devices_modal: false)}
           end
       end
     else
-      Logger.info("No devices to add")
       {:noreply, assign(socket, message: "Please specify at least one device to add", show_add_devices_modal: false)}
     end
   end
 
   @impl true
   def handle_event("remove_selected_devices", _params, socket) do
-    # Get selected devices
     selected_devices =
-      socket.assigns.device_value_list
+      socket.assigns.all_devices
       |> Enum.filter(fn device -> Map.get(device, "selected", false) end)
 
     if length(selected_devices) > 0 do
-      # Get current simulation
       case AppBackend.Simulations.get_simulation(socket.assigns.simulation_id) do
         nil ->
           {:noreply, assign(socket, message: "Simulation not found")}
 
-        simulation ->
-          # For now, we'll remove devices by reducing the total count
-          # In a more advanced implementation, you'd track specific device IDs
+        _simulation ->
           new_total_count = max(0, socket.assigns.device_count - length(selected_devices))
-
-          # Send MQTT command to update device count
           AppBackend.MQTT.Publisher.set_device_count(socket.assigns.simulation_id, new_total_count)
-
-          # Update the GenServer state
           AppBackend.SimulationState.update_device_count(socket.assigns.simulation_id, new_total_count)
 
-          {:noreply,
-            assign(socket,
-              show_actions_dropdown: false,
-              message: "Removed #{length(selected_devices)} device(s)"
-            )
-          }
+          {:noreply, assign(socket,
+            show_actions_dropdown: false,
+            message: "Removed #{length(selected_devices)} device(s)"
+          )}
       end
     else
-      {:noreply,
-        assign(socket,
-          show_actions_dropdown: false,
-          message: "No devices selected"
-        )
-      }
+      {:noreply, assign(socket, show_actions_dropdown: false, message: "No devices selected")}
     end
   end
 
   @impl true
   def handle_event("toggle_row", %{"id" => device_id}, socket) do
-    require Logger
-    Logger.info("Toggle row event for device_id: #{device_id}")
-    Logger.info("Current device_value_map keys: #{inspect(Map.keys(socket.assigns.device_value_map))}")
-
-    # Toggle selection state for the device
     updated_device_value_map =
       case Map.get(socket.assigns.device_value_map, device_id) do
-        nil ->
-          Logger.warning("Device #{device_id} not found in device_value_map")
-          socket.assigns.device_value_map
+        nil -> socket.assigns.device_value_map
         device ->
-          Logger.info("Found device: #{inspect(device)}")
           updated_device = Map.put(device, "selected", !Map.get(device, "selected", false))
-
-          # Update the GenServer as well
           AppBackend.SimulationState.update_device(
             socket.assigns.simulation_id,
             device_id,
             %{"selected" => updated_device["selected"]}
           )
-
           Map.put(socket.assigns.device_value_map, device_id, updated_device)
       end
 
-    updated_device_value_list = Map.values(updated_device_value_map) |> Enum.sort_by(& String.to_integer(&1["id"]))
-    Logger.info("Updated device list length: #{length(updated_device_value_list)}")
+    updated_all_devices = Enum.map(socket.assigns.all_devices, fn device ->
+      if device["id"] == device_id do
+        Map.get(updated_device_value_map, device_id, device)
+      else
+        device
+      end
+    end)
 
-    {:noreply,
-      assign(socket,
-        device_value_map: updated_device_value_map,
-        device_value_list: updated_device_value_list
-      )
-    }
-  end
+    paginated_list = paginate_list(updated_all_devices, socket.assigns.current_page, socket.assigns.page_size)
 
-  @impl true
-  def handle_event("clear_message", _params, socket) do
-    {:noreply, assign(socket, message: nil)}
+    {:noreply, assign(socket,
+      device_value_map: updated_device_value_map,
+      all_devices: updated_all_devices,
+      device_value_list: paginated_list
+    )}
   end
 
   @impl true
@@ -368,16 +270,19 @@ defmodule AppWeb.DeviceControlLive do
 
   @impl true
   def handle_event("clear_filters", _params, socket) do
-    # Get all devices from the original unfiltered map
     all_devices = Map.values(socket.assigns.original_device_value_map)
+    paginated_list = paginate_list(all_devices, 1, socket.assigns.page_size)
+    total_pages = max(1, ceil(length(all_devices) / socket.assigns.page_size))
 
-    # Reset all filter values to default/empty state
     {:noreply, assign(socket,
       search_term: "",
       search_type: "contains",
       status_filter: "all",
-      device_value_list: all_devices,
-      device_value_map: socket.assigns.original_device_value_map
+      all_devices: all_devices,
+      device_value_list: paginated_list,
+      current_page: 1,
+      total_pages: total_pages,
+      total_devices: length(all_devices)
     )}
   end
 
@@ -387,75 +292,46 @@ defmodule AppWeb.DeviceControlLive do
     search_type = params["search_type"] || "contains"
     status_filter = params["status_filter"] || "all"
 
-    # Get all devices from the original unfiltered map
     all_devices = Map.values(socket.assigns.original_device_value_map)
+    filtered_devices = apply_filters(all_devices, search_term, search_type, status_filter)
 
-    # Apply backend filtering to all devices
-    filtered_devices = AppBackend.Devices.filter_devices(
-      all_devices,
-      %{search_term: search_term, search_type: search_type, status_filter: status_filter}
-    )
-
-    # Convert back to map format for consistency
-    filtered_device_map =
-      filtered_devices
-      |> Enum.map(fn device -> {device["id"], device} end)
-      |> Enum.into(%{})
+    paginated_list = paginate_list(filtered_devices, 1, socket.assigns.page_size)
+    total_pages = max(1, ceil(length(filtered_devices) / socket.assigns.page_size))
 
     {:noreply, assign(socket,
       search_term: search_term,
       search_type: search_type,
       status_filter: status_filter,
-      device_value_list: filtered_devices,
-      device_value_map: filtered_device_map,
+      all_devices: filtered_devices,
+      device_value_list: paginated_list,
+      current_page: 1,
+      total_pages: total_pages,
+      total_devices: length(filtered_devices),
       show_filters_modal: false
     )}
   end
 
   @impl true
   def handle_event("search_change", %{"value" => search_term}, socket) do
-    # Get all devices from the original unfiltered map
     all_devices = Map.values(socket.assigns.original_device_value_map)
+    filtered_devices = apply_filters(all_devices, search_term, socket.assigns.search_type, socket.assigns.status_filter)
 
-    # Apply real-time filtering as user types
-    filtered_devices = AppBackend.Devices.filter_devices(
-      all_devices,
-      %{search_term: search_term, search_type: socket.assigns.search_type, status_filter: socket.assigns.status_filter}
-    ) |> Enum.sort_by(& &1["id"])
-
-    filtered_device_map =
-      filtered_devices
-      |> Enum.map(fn device -> {device["id"], device} end)
-      |> Enum.into(%{})
+    paginated_list = paginate_list(filtered_devices, 1, socket.assigns.page_size)
+    total_pages = max(1, ceil(length(filtered_devices) / socket.assigns.page_size))
 
     {:noreply, assign(socket,
       search_term: search_term,
-      device_value_list: filtered_devices,
-      device_value_map: filtered_device_map
+      all_devices: filtered_devices,
+      device_value_list: paginated_list,
+      current_page: 1,
+      total_pages: total_pages,
+      total_devices: length(filtered_devices)
     )}
   end
 
   @impl true
-  def handle_event("status_filter_change", %{"value" => status_filter}, socket) do
-    # Get all devices from the original unfiltered map
-    all_devices = Map.values(socket.assigns.original_device_value_map)
-
-    # Apply status filtering
-    filtered_devices = AppBackend.Devices.filter_devices(
-      all_devices,
-      %{search_term: socket.assigns.search_term, status_filter: status_filter}
-    ) |> Enum.sort_by(& &1["id"])
-
-    filtered_device_map =
-      filtered_devices
-      |> Enum.map(fn device -> {device["id"], device} end)
-      |> Enum.into(%{})
-
-    {:noreply, assign(socket,
-      status_filter: status_filter,
-      device_value_list: filtered_devices,
-      device_value_map: filtered_device_map
-    )}
+  def handle_event("clear_message", _params, socket) do
+    {:noreply, assign(socket, message: nil)}
   end
 
   @impl true
@@ -469,118 +345,28 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
-  def handle_event("next_page", _params, socket) do
-    if socket.assigns.current_page < socket.assigns.total_pages do
-      new_page = socket.assigns.current_page + 1
-      pagination_result = paginate_devices(socket.assigns.all_devices, new_page, socket.assigns.page_size)
-
-      {:noreply, assign(socket,
-        current_page: new_page,
-        paginated_device_list: pagination_result.devices,
-        total_pages: pagination_result.total_pages,
-        total_devices: pagination_result.total_devices
-      )}
-    else
-      {:noreply, socket}
-    end
-  end
-
-  @impl true
-  def handle_event("prev_page", _params, socket) do
-    if socket.assigns.current_page > 1 do
-      new_page = socket.assigns.current_page - 1
-      pagination_result = paginate_devices(socket.assigns.all_devices, new_page, socket.assigns.page_size)
-
-      {:noreply, assign(socket,
-        current_page: new_page,
-        paginated_device_list: pagination_result.devices,
-        total_pages: pagination_result.total_pages,
-        total_devices: pagination_result.total_devices
-      )}
-    else
-      {:noreply, socket}
-    end
-  end
-
-  @impl true
-    def handle_info({:device_value_append, entry}, socket) do
-      # Get existing device to preserve status and other fields
-      existing_device = Map.get(socket.assigns.device_value_map, entry["id"], %{})
-
-      # Check if this is a new device (no existing status)
-      is_new_device = Map.get(existing_device, "status") == nil
-
-      # Merge new entry with existing device, preserving status and other fields
-      updated_entry =
-        existing_device
-        |> Map.merge(entry)
-        |> Map.put("selected", Map.get(existing_device, "selected", false))
-        |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
-        |> Map.put("status", Map.get(existing_device, "status", "🔴 Offline"))  # Default status for new devices
-
-      # Update both the current filtered map and the original unfiltered map
-      updated_device_value_map = Map.put(socket.assigns.device_value_map, entry["id"], updated_entry)
-      updated_original_device_value_map = Map.put(socket.assigns.original_device_value_map, entry["id"], updated_entry)
-
-      # Ensure original device map maintains order
-      updated_original_device_value_map = updated_original_device_value_map |> Enum.sort_by(fn {_id, device} -> device["id"] end) |> Enum.into(%{})
-
-      # Apply current filters to the updated original map
-      filtered_devices = AppBackend.Devices.filter_devices(
-        Map.values(updated_original_device_value_map),
-        %{search_term: socket.assigns.search_term, status_filter: socket.assigns.status_filter}
-      ) |> Enum.sort_by(& &1["id"])
-
-      filtered_device_map =
-        filtered_devices
-        |> Enum.map(fn device -> {device["id"], device} end)
-        |> Enum.into(%{})
-
-      # Re-paginate the filtered devices
-      pagination_result = paginate_devices(filtered_devices, socket.assigns.current_page, socket.assigns.page_size)
-
-      {:noreply,
-        assign(socket,
-          device_value_map: filtered_device_map,
-          paginated_device_list: pagination_result.devices,
-          original_device_value_map: updated_original_device_value_map,
-          all_devices: filtered_devices,
-          total_pages: pagination_result.total_pages,
-          total_devices: pagination_result.total_devices
-        )}
-    end
-
-  # Handle device count updates (now simulation_id included in broadcast)
-  @impl true
   def handle_info({:device_count_updated, sim_id, count}, socket) do
     if to_string(sim_id) == to_string(socket.assigns.simulation_id) do
-      {:noreply,
-      assign(socket,
+      {:noreply, assign(socket,
         device_count: count,
         new_device_count: count,
         loading: false,
         message: "Device count updated to #{count}"
       )}
     else
-      Logger.debug("[DeviceControlLive] Ignoring count update from sim_id=#{sim_id}, expected=#{socket.assigns.simulation_id}")
       {:noreply, socket}
     end
   end
 
   @impl true
-  def handle_info({:device_status_append, %{"simulation_id" => sim_id} = entry}, socket) do
+  def handle_info({:device_status_append, %{"simulation_id" => sim_id} = _entry}, socket) do
     if to_string(sim_id) == to_string(socket.assigns.simulation_id) do
-      updated_status = update_device_in_place(socket.assigns.device_status, entry)
-
-      {:noreply, assign(socket, device_status: updated_status)}
+      {:noreply, socket}
     else
-      # Ignore messages for other simulations
-      Logger.debug("[DeviceControlLive] Ignoring device status from sim_id=#{sim_id}, expected=#{socket.assigns.simulation_id}")
       {:noreply, socket}
     end
   end
 
-  # Ignore async Tortoise ack messages
   @impl true
   def handle_info({{Tortoise, _client_id}, _ref, _result}, socket) do
     {:noreply, socket}
@@ -591,105 +377,61 @@ defmodule AppWeb.DeviceControlLive do
     {:noreply, assign(socket, loading: false, message: error_msg)}
   end
 
-  # Catch-all for any other messages
   @impl true
   def handle_info(msg, socket) do
     Logger.debug("[DeviceControlLive] Unhandled message: #{inspect(msg)}")
     {:noreply, socket}
   end
 
-  # Helper to update device in place by id
-  defp update_device_in_place(device_status, %{"id" => device_id} = new_entry) do
-    existing_index =
-      Enum.find_index(device_status, fn entry ->
-        id =
-          cond do
-            is_map(entry) and Map.has_key?(entry, "id") -> entry["id"]
-            is_map(entry) and Map.has_key?(entry, :id) -> entry[:id]
-            true -> nil
-          end
+  # Helper functions
 
-        id == device_id
+  defp paginate_list(list, page, page_size) do
+    offset = (page - 1) * page_size
+    list |> Enum.drop(offset) |> Enum.take(page_size)
+  end
+
+  defp apply_filters(devices, search_term, search_type, status_filter) do
+    devices
+    |> filter_by_search(search_term, search_type)
+    |> filter_by_status(status_filter)
+    |> Enum.sort_by(& &1["id"])
+  end
+
+  defp filter_by_search(devices, "", _search_type), do: devices
+  defp filter_by_search(devices, search_term, search_type) do
+    search_lower = String.downcase(search_term)
+
+    Enum.filter(devices, fn device ->
+      searchable_fields = [
+        to_string(device["id"]),
+        device["location"] || "",
+        device["type"] || "",
+        device["status"] || ""
+      ]
+
+      Enum.any?(searchable_fields, fn field ->
+        field_lower = String.downcase(field)
+        case search_type do
+          "contains" -> String.contains?(field_lower, search_lower)
+          "starts_with" -> String.starts_with?(field_lower, search_lower)
+          "ends_with" -> String.ends_with?(field_lower, search_lower)
+          _ -> String.contains?(field_lower, search_lower)
+        end
       end)
-
-    case existing_index do
-      nil -> device_status ++ [new_entry]
-      index -> List.replace_at(device_status, index, new_entry)
-    end
-  end
-
-  defp update_device_in_place(device_status, entry) do
-    device_status ++ [entry]
-  end
-
-  # Helper function to get current user from session
-  defp get_current_user(session) do
-    case session["user_id"] do
-      nil -> nil
-      user_id -> AppBackend.Accounts.get_user!(user_id)
-    end
-  end
-
-  # Helper function to load simulation state from database
-  defp load_simulation_state(simulation_id) do
-    case AppBackend.Simulations.get_simulation(simulation_id) do
-      nil ->
-        %{device_count: 0, device_status: []}
-
-      simulation ->
-        Logger.info("Loaded simulation state for #{simulation_id}")
-
-        %{
-          device_count: Simulation.device_count(simulation),
-          device_status: []
-        }
-    end
-  end
-
-  defp load_devices_for_simulation(simulation_id) do
-    simulation = AppBackend.Simulations.get_simulation(simulation_id)
-
-    device_count =
-      case simulation do
-        nil -> 0
-        sim -> AppBackend.Simulations.Simulation.device_count(sim)
-      end
-
-    1..device_count
-    |> Enum.map(fn n ->
-      # Add some variety to device statuses for testing filters
-      status = case rem(n, 2) do
-        0 -> "🌐 Online"
-        _ -> "🔴 Offline"
-      end
-
-      # Create more realistic device data for testing
-      device_type = case rem(n, 2) do
-        0 -> "hvac_fan_001"
-        _ -> "air_sensor_001"
-      end
-
-      location = case rem(n, 4) do
-        0 -> "Office Floor 1"
-        1 -> "Office Floor 2"
-        2 -> "Conference Room A"
-        _ -> "Server Room"
-      end
-
-      %{
-        "id" => n,
-        "location" => location,
-        "status" => status,
-        "battery" => "#{rem(n, 100)}%",
-        "frequency" => "#{50 + rem(n, 30)}Hz",
-        "type" => device_type,
-        "value" => nil,
-        "last_updated" => nil,
-        "selected" => false
-      }
     end)
   end
 
+  defp filter_by_status(devices, "all"), do: devices
+  defp filter_by_status(devices, "online") do
+    Enum.filter(devices, fn device ->
+      String.contains?(device["status"] || "", "Online")
+    end)
+  end
+  defp filter_by_status(devices, "offline") do
+    Enum.filter(devices, fn device ->
+      String.contains?(device["status"] || "", "Offline")
+    end)
+  end
 
   @impl true
   def render(assigns) do
@@ -713,19 +455,17 @@ defmodule AppWeb.DeviceControlLive do
           <button phx-click="clear_message">clear</button>
         </div>
       <% end %>
-      <!-- Device Count Display -->
+
       <div class="mb-4">
         <div class="text-white text-lg font-medium">
           Number of Devices: <span class="text-blue-400 font-bold">{@device_count}</span>
         </div>
       </div>
 
-      <!-- Search and Actions Row -->
       <div class="flex justify-between items-center mb-4">
         <div class="flex items-center gap-4">
           <h2 class="text-white font-semibold">Devices:</h2>
 
-          <!-- Search Input -->
           <div class="relative">
             <input
               type="text"
@@ -735,16 +475,14 @@ defmodule AppWeb.DeviceControlLive do
               phx-debounce="150"
               class="pl-10 pr-4 py-2 bg-gray-700 text-white border border-gray-600 rounded-md w-80 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
             />
-            <!-- Search Icon -->
             <div class="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <circle cx="11" cy="11" r="8"></circle>
                 <path d="m21 21-4.35-4.35"></path>
               </svg>
             </div>
-      </div>
+          </div>
 
-          <!-- Filter Button -->
           <button
             phx-click="show_filters_modal"
             class="bg-gray-600 hover:bg-gray-500 text-white px-3 py-2 rounded-md transition-colors flex items-center gap-2"
@@ -763,13 +501,11 @@ defmodule AppWeb.DeviceControlLive do
             Filter
           </button>
 
-          <!-- Device Count Display -->
           <div class="text-white text-sm">
-            Showing <strong>{@device_count}</strong> of <strong>{@device_count}</strong> devices
+            Showing <strong>{@total_devices}</strong> of <strong>{@device_count}</strong> devices
           </div>
         </div>
 
-        <!-- Actions Button -->
         <div class="relative" phx-click="stop_propagation">
           <button
             phx-click="toggle_actions_dropdown"
@@ -797,23 +533,21 @@ defmodule AppWeb.DeviceControlLive do
         </div>
       </div>
 
-      <!-- Advanced Filtering Modal -->
       <%= if @show_filters_modal do %>
         <div class="fixed inset-0 bg-black/60 flex items-center justify-center z-50" phx-click="close_filters_modal">
-        <div class="bg-gray-800 rounded-lg p-6 w-full max-w-md shadow-xl border border-gray-600" phx-click="stop_propagation">
-          <div class="flex justify-between items-center mb-6">
-            <h3 class="text-xl font-bold text-white">Advanced Filtering</h3>
-            <button phx-click="close_filters_modal" class="text-gray-400 hover:text-white transition-colors">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="18" y1="6" x2="6" y2="18"></line>
-                <line x1="6" y1="6" x2="18" y2="18"></line>
-              </svg>
-            </button>
-          </div>
+          <div class="bg-gray-800 rounded-lg p-6 w-full max-w-md shadow-xl border border-gray-600" phx-click="stop_propagation">
+            <div class="flex justify-between items-center mb-6">
+              <h3 class="text-xl font-bold text-white">Advanced Filtering</h3>
+              <button phx-click="close_filters_modal" class="text-gray-400 hover:text-white transition-colors">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
+            </div>
 
             <form phx-submit="apply_filters">
               <div class="space-y-4">
-                <!-- Search Term with Options -->
                 <div>
                   <label class="block text-white text-sm font-medium mb-2">Search Term</label>
                   <div class="flex gap-2">
@@ -835,7 +569,6 @@ defmodule AppWeb.DeviceControlLive do
                   </div>
                 </div>
 
-                <!-- Status Filter -->
                 <div>
                   <label class="block text-white text-sm font-medium mb-2">Status</label>
                   <select
@@ -862,7 +595,6 @@ defmodule AppWeb.DeviceControlLive do
         </div>
       <% end %>
 
-      <!-- Pagination Controls -->
       <div class="flex justify-between items-center mb-6">
         <button
           phx-click="prev_page"
@@ -876,7 +608,10 @@ defmodule AppWeb.DeviceControlLive do
         </button>
 
         <div class="flex items-center gap-6">
-          <span class="text-sm font-medium text-gray-300">Page <%= @current_page %> of <%= @total_pages %></span>
+          <span class="text-sm font-medium text-gray-300">
+            Page <%= @current_page %> of <%= @total_pages %>
+            (Showing {(@current_page - 1) * @page_size + 1}-{min(@current_page * @page_size, @total_devices)} of {@total_devices})
+          </span>
         </div>
 
         <button
@@ -928,7 +663,6 @@ defmodule AppWeb.DeviceControlLive do
       </div>
     </div>
 
-    <%!-- Add Devices Modal --%>
     <%= if @show_add_devices_modal do %>
       <div class="fixed inset-0 bg-black/60 flex items-center justify-center z-50" phx-click="close_add_devices_modal">
         <div class="bg-gray-800 rounded-lg p-6 w-full max-w-md shadow-xl border border-gray-600" phx-click="stop_propagation">
