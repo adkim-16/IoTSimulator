@@ -2,8 +2,8 @@ defmodule AppWeb.DeviceControlLive do
   @moduledoc """
   MQTT Handler receives data from MQTT topic iot/devices
   Handler processes the data and broadcasts it to Phoenix PubSub channel "device_updates"
-  LiveView subscribes to the PubSub channel "device_updates"
-  LiveView receives the data and updates the UI
+  SimulationState GenServer subscribes to "device_updates" and maintains state
+  LiveView subscribes to "simulation_state" from GenServer and updates the UI
   """
 
   use AppWeb, :live_view
@@ -14,26 +14,25 @@ defmodule AppWeb.DeviceControlLive do
   @impl true
   def mount(%{"sim" => simulation_id}, _session, socket) do
     if connected?(socket) do
-      Phoenix.PubSub.subscribe(AppBackend.PubSub, "device_updates:#{simulation_id}")
-      Logger.info("[DeviceControlLive] Subscribing to device_updates:#{simulation_id}")
+      # Subscribe to state updates from GenServer
+      Phoenix.PubSub.subscribe(AppBackend.PubSub, "simulation_state:#{simulation_id}")
+      Logger.info("[DeviceControlLive] Subscribing to simulation_state:#{simulation_id}")
     end
 
-    simulation_state = load_simulation_state(simulation_id)
-    Logger.info("Mounting DeviceControlLive for simulation_id=#{simulation_id} with state=#{inspect(simulation_state)}")
+    # Get state from GenServer instead of loading from DB
+    state = case AppBackend.SimulationState.get_state(simulation_id) do
+      {:error, :not_found} ->
+        Logger.warning("No SimulationState GenServer found for #{simulation_id}")
+        %{device_count: 0, device_status: %{}, device_value_map: %{}, device_value_list: []}
+      state when is_map(state) ->
+        Logger.info("[DeviceControlLive] Loaded state with #{state.device_count} devices")
+        state
+    end
 
     device_table_headers = [
-      "DEVICE_ID",
-      "LOCATION",
-      "STATUS",
-      "BATTERY",
-      "FREQUENCY",
-      "TYPE",
-      "VALUE",
-      "LAST UPDATED",
-      "SELECT"
+      "DEVICE_ID", "LOCATION", "STATUS", "BATTERY", "FREQUENCY", "TYPE", "VALUE", "LAST UPDATED", "SELECT"
     ]
 
-    # Get available device models from the simulation
     device_models = case AppBackend.Simulations.get_simulation(simulation_id) do
       nil -> []
       simulation ->
@@ -47,63 +46,32 @@ defmodule AppWeb.DeviceControlLive do
           end
         end)
     end
-    # 👇 Load all device data from DB (or other persistent source)
-    device_value_list =
-      load_devices_for_simulation(simulation_id)
-      |> Enum.map(fn device ->
-        device
-        |> Map.put_new("selected", false)
-        |> Map.put_new("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
-      end)
-      |> Enum.sort_by(& &1["id"])
 
-    device_value_map =
-      device_value_list
-      |> Enum.map(&{&1["id"], &1})
-      |> Enum.into(%{})
-
-    {:ok,
-      assign(socket,
-        simulation_id: simulation_id,
-        device_count: simulation_state.device_count,
-        device_status: simulation_state.device_status,
-        new_device_count: simulation_state.device_count,
-        loading: false,
-        message: nil,
-        show_actions_dropdown: false,
-        show_add_devices_modal: false,
-        device_models: device_models,
-        add_device_quantities: %{},
-        # current_user: current_user,
-        device_table_headers: device_table_headers,
-        device_value_map: device_value_map,
-        device_value_list: device_value_list
-      )}
+    {:ok, assign(socket,
+      simulation_id: simulation_id,
+      device_count: state.device_count,
+      device_status: state.device_status,
+      new_device_count: state.device_count,
+      loading: false,
+      message: nil,
+      show_actions_dropdown: false,
+      show_add_devices_modal: false,
+      device_models: device_models,
+      add_device_quantities: %{},
+      device_table_headers: device_table_headers,
+      device_value_map: state.device_value_map,
+      device_value_list: state.device_value_list
+    )}
   end
 
-  # Helper function to load simulation state from database
-  defp load_simulation_state(simulation_id) do
-    case AppBackend.Simulations.get_simulation(simulation_id) do
-      nil ->
-        %{device_count: 0, device_status: []}
-
-      simulation ->
-        Logger.info("Loaded simulation state for #{simulation_id}")
-
-        %{
-          device_count: Simulation.device_count(simulation),
-          device_status: []
-        }
-    end
+  @impl true
+  def handle_info({:state_updated, new_state}, socket) do
+    {:noreply, assign(socket,
+      device_value_map: new_state.device_value_map,
+      device_value_list: new_state.device_value_list,
+      device_count: new_state.device_count
+    )}
   end
-
-  # @impl true
-  # def handle_event("logout", _params, socket) do
-  #   {:noreply,
-  #   socket
-  #   |> put_flash(:info, "You have been logged out")
-  #   |> redirect(to: "/login")}
-  # end
 
   @impl true
   def handle_event("toggle_actions_dropdown", _params, socket) do
@@ -119,7 +87,6 @@ defmodule AppWeb.DeviceControlLive do
   def handle_event("close_add_devices_modal", _params, socket) do
     {:noreply, assign(socket, show_add_devices_modal: false, add_device_quantities: %{})}
   end
-
 
   @impl true
   def handle_event("add_devices", params, socket) do
@@ -167,6 +134,9 @@ defmodule AppWeb.DeviceControlLive do
               new_total_count = AppBackend.Simulations.Simulation.device_count(updated_simulation)
               AppBackend.MQTT.Publisher.set_device_count(socket.assigns.simulation_id, new_total_count)
 
+              # Update the GenServer state
+              AppBackend.SimulationState.update_device_count(socket.assigns.simulation_id, new_total_count)
+
               # Broadcast update to simulation management page
               Phoenix.PubSub.broadcast(AppBackend.PubSub, "simulations", {:simulation_updated, updated_simulation})
 
@@ -210,6 +180,9 @@ defmodule AppWeb.DeviceControlLive do
           # Send MQTT command to update device count
           AppBackend.MQTT.Publisher.set_device_count(socket.assigns.simulation_id, new_total_count)
 
+          # Update the GenServer state
+          AppBackend.SimulationState.update_device_count(socket.assigns.simulation_id, new_total_count)
+
           {:noreply,
             assign(socket,
               show_actions_dropdown: false,
@@ -238,15 +211,22 @@ defmodule AppWeb.DeviceControlLive do
       case Map.get(socket.assigns.device_value_map, device_id) do
         nil ->
           Logger.warning("Device #{device_id} not found in device_value_map")
-          # Device not found, return unchanged
           socket.assigns.device_value_map
         device ->
           Logger.info("Found device: #{inspect(device)}")
           updated_device = Map.put(device, "selected", !Map.get(device, "selected", false))
+
+          # Update the GenServer as well
+          AppBackend.SimulationState.update_device(
+            socket.assigns.simulation_id,
+            device_id,
+            %{"selected" => updated_device["selected"]}
+          )
+
           Map.put(socket.assigns.device_value_map, device_id, updated_device)
       end
 
-    updated_device_value_list = Map.values(updated_device_value_map) |> Enum.sort_by(& &1["id"])
+    updated_device_value_list = Map.values(updated_device_value_map) |> Enum.sort_by(& String.to_integer(&1["id"]))
     Logger.info("Updated device list length: #{length(updated_device_value_list)}")
 
     {:noreply,
@@ -271,27 +251,6 @@ defmodule AppWeb.DeviceControlLive do
   def handle_event("stop_propagation", _params, socket) do
     {:noreply, socket}
   end
-
-  @impl true
-    def handle_info({:device_value_append, entry}, socket) do
-      # add current timestamp to entry when value is updated
-      entry =
-        entry
-        |> Map.put("selected", Map.get(entry, "selected", false))
-        |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
-
-      device_value_map = Map.put(socket.assigns.device_value_map, entry["id"], entry)
-      device_value_list =
-        device_value_map
-        |> Map.values()
-        |> Enum.sort_by(& &1["id"])
-
-      {:noreply,
-        assign(socket,
-          device_value_map: device_value_map,
-          device_value_list: device_value_list
-        )}
-    end
 
   # Handle device count updates (now simulation_id included in broadcast)
   @impl true
@@ -334,6 +293,13 @@ defmodule AppWeb.DeviceControlLive do
     {:noreply, assign(socket, loading: false, message: error_msg)}
   end
 
+  # Catch-all for any other messages
+  @impl true
+  def handle_info(msg, socket) do
+    Logger.debug("[DeviceControlLive] Unhandled message: #{inspect(msg)}")
+    {:noreply, socket}
+  end
+
   # Helper to update device in place by id
   defp update_device_in_place(device_status, %{"id" => device_id} = new_entry) do
     existing_index =
@@ -356,55 +322,6 @@ defmodule AppWeb.DeviceControlLive do
 
   defp update_device_in_place(device_status, entry) do
     device_status ++ [entry]
-  end
-
-  # Helper function to get current user from session
-  defp get_current_user(session) do
-    case session["user_id"] do
-      nil -> nil
-      user_id -> AppBackend.Accounts.get_user!(user_id)
-    end
-  end
-
-  # Helper function to load simulation state from database
-  defp load_simulation_state(simulation_id) do
-    case AppBackend.Simulations.get_simulation(simulation_id) do
-      nil ->
-        %{device_count: 0, device_status: []}
-
-      simulation ->
-        Logger.info("Loaded simulation state for #{simulation_id}")
-
-        %{
-          device_count: Simulation.device_count(simulation),
-          device_status: []
-        }
-    end
-  end
-
-  defp load_devices_for_simulation(simulation_id) do
-    simulation = AppBackend.Simulations.get_simulation(simulation_id)
-
-    device_count =
-      case simulation do
-        nil -> 0
-        sim -> AppBackend.Simulations.Simulation.device_count(sim)
-      end
-
-    1..device_count
-    |> Enum.map(fn n ->
-      %{
-        "id" => n,
-        "location" => nil,
-        "status" => "TBD",
-        "battery" => nil,
-        "frequency" => nil,
-        "type" => nil,
-        "value" => nil,
-        "last_updated" => nil,
-        "selected" => false
-      }
-    end)
   end
 
   @impl true
@@ -480,7 +397,6 @@ defmodule AppWeb.DeviceControlLive do
                 <td><%= entry["value"] %></td>
                 <td><%= entry["last_updated"] %></td>
                 <td style="text-align: center;">
-                  <%!-- Checkbox still has bugs, will deal with later --%>
                   <input
                     type="checkbox"
                     phx-click="toggle_row"

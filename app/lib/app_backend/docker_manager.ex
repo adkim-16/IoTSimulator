@@ -2,7 +2,6 @@ defmodule AppBackend.DockerManager do
   @moduledoc """
   Manages Docker containers for IoT simulations
   """
-
   require Logger
 
   @default_network "mh-net"
@@ -11,14 +10,23 @@ defmodule AppBackend.DockerManager do
   @doc """
   Generate container name from user ID or simulation ID
   """
-  def container_name(simulation_id),
-    do: "simulation_#{simulation_id}"
+  def container_name(simulation_id), do: "simulation_#{simulation_id}"
 
   @doc """
   Starts a simulation container with a unique name
   """
   def start_simulation_container(simulation_id) do
     name = container_name(simulation_id)
+
+    # Start the GenServer first
+    case AppBackend.SimulationSupervisor.start_simulation(simulation_id) do
+      {:ok, _pid} ->
+        Logger.info("Started SimulationState GenServer for #{simulation_id}")
+      {:error, {:already_started, _pid}} ->
+        Logger.info("SimulationState GenServer already running for #{simulation_id}")
+      error ->
+        Logger.error("Failed to start SimulationState GenServer: #{inspect(error)}")
+    end
 
     cmd = [
       "docker",
@@ -38,21 +46,20 @@ defmodule AppBackend.DockerManager do
     ]
 
     Logger.info("Starting container: #{Enum.join(cmd, " ")}")
-
     {output, status} = System.cmd(Enum.at(cmd, 0), Enum.slice(cmd, 1..-1), stderr_to_stdout: true)
 
     if status == 0 do
       Logger.info("Started container #{name}: #{output}")
-
       Phoenix.PubSub.broadcast(
         AppBackend.PubSub,
         "simulations",
         {:simulation_status_changed, simulation_id, :started}
       )
-
       {:ok, name}
     else
       Logger.error("Failed to start container #{name}: #{output}")
+      # Clean up GenServer if container failed to start
+      AppBackend.SimulationSupervisor.stop_simulation(simulation_id)
       {:error, output}
     end
   end
@@ -62,17 +69,19 @@ defmodule AppBackend.DockerManager do
   """
   def stop_simulation_container(simulation_id) do
     name = container_name(simulation_id)
+
     {output, status} = System.cmd("docker", ["rm", "-f", name], stderr_to_stdout: true)
+
+    # Stop the GenServer
+    AppBackend.SimulationSupervisor.stop_simulation(simulation_id)
 
     if status == 0 do
       Logger.info("Stopped and removed container #{name}")
-
       Phoenix.PubSub.broadcast(
         AppBackend.PubSub,
         "simulations",
         {:simulation_status_changed, simulation_id, :stopped}
       )
-
       :ok
     else
       Logger.warning("Failed to stop/remove container #{name}: #{output}")
@@ -85,10 +94,7 @@ defmodule AppBackend.DockerManager do
   """
   def simulation_running?(simulation_id) do
     name = container_name(simulation_id)
-
-    {output, 0} =
-      System.cmd("docker", ["ps", "-q", "-f", "name=#{name}"], stderr_to_stdout: true)
-
+    {output, 0} = System.cmd("docker", ["ps", "-q", "-f", "name=#{name}"], stderr_to_stdout: true)
     String.trim(output) != ""
   end
 end
