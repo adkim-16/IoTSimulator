@@ -157,6 +157,11 @@ defmodule AppWeb.SimulationManagementLive do
   end
 
   @impl true
+  def handle_info({{Tortoise, _client_id}, _ref, _result}, socket) do
+    {:noreply, socket}
+  end
+
+  @impl true
   def handle_info({:simulation_updated, updated_simulation}, socket) do
     # Update the simulations list with the updated simulation
     updated_simulations =
@@ -194,22 +199,32 @@ defmodule AppWeb.SimulationManagementLive do
 
         case AppBackend.MQTT.Publisher.set_device_count(simulation.id, device_count) do
           {:ok, _ref} ->
-            {:noreply, assign(socket, message: "Simulation started and device count sent")}
+            {:noreply, assign(socket,
+              message: "Simulation started and device count sent",
+              starting_simulation_id: nil
+            )}
+
+          :ok ->  # Add this clause to handle :ok response
+            {:noreply, assign(socket,
+              message: "Simulation started and device count sent",
+              starting_simulation_id: nil
+            )}
 
           {:error, reason} ->
             {:noreply,
-             assign(socket,
-               message:
-                 "Started container but failed to set device count: #{inspect(reason)}"
-             )}
+            assign(socket,
+              message:
+                "Started container but failed to set device count: #{inspect(reason)}",
+              starting_simulation_id: nil
+            )}
         end
 
       {:error, output} ->
         {:noreply,
-         assign(socket,
-           message: "Failed to start simulation container: #{output}",
-           starting_simulation_id: nil
-         )}
+        assign(socket,
+          message: "Failed to start simulation container: #{output}",
+          starting_simulation_id: nil
+        )}
     end
   end
 
