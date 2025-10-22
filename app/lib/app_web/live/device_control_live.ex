@@ -63,6 +63,10 @@ defmodule AppWeb.DeviceControlLive do
       |> Enum.map(&{&1["id"], &1})
       |> Enum.into(%{})
 
+    # Initialize pagination
+    page_size = 30
+    pagination_result = paginate_devices(device_value_list, 1, page_size)
+
     {:ok,
       assign(socket,
         simulation_id: simulation_id,
@@ -78,7 +82,12 @@ defmodule AppWeb.DeviceControlLive do
         # current_user: current_user,
         device_table_headers: device_table_headers,
         device_value_map: device_value_map,
-        device_value_list: device_value_list,
+        device_value_list: pagination_result.devices,
+        all_devices: device_value_list,
+        current_page: 1,
+        page_size: page_size,
+        total_pages: pagination_result.total_pages,
+        total_devices: pagination_result.total_devices,
         # Store original unfiltered devices
         original_device_value_map: device_value_map,
         show_filters_modal: false,
@@ -86,6 +95,24 @@ defmodule AppWeb.DeviceControlLive do
         search_type: "contains",
         status_filter: "all"
       )}
+  end
+
+  # Pagination helper function
+  defp paginate_devices(device_list, page, page_size) do
+    total_devices = length(device_list)
+    total_pages = max(1, ceil(total_devices / page_size))
+    offset = (page - 1) * page_size
+
+    paginated_devices =
+      device_list
+      |> Enum.drop(offset)
+      |> Enum.take(page_size)
+
+    %{
+      devices: paginated_devices,
+      total_pages: total_pages,
+      total_devices: total_devices
+    }
   end
 
   # Helper function to load simulation state from database
@@ -170,20 +197,84 @@ defmodule AppWeb.DeviceControlLive do
           case AppBackend.Simulations.update_simulation(simulation.id, %{model_quantities: new_model_quantities}) do
             {:ok, updated_simulation} ->
               Logger.info("Successfully updated simulation: #{inspect(updated_simulation)}")
-              # Send MQTT command to update device count
-              new_total_count = AppBackend.Simulations.Simulation.device_count(updated_simulation)
-              AppBackend.MQTT.Publisher.set_device_count(socket.assigns.simulation_id, new_total_count)
+            # Send MQTT command to update device count
+            new_total_count = AppBackend.Simulations.Simulation.device_count(updated_simulation)
+            AppBackend.MQTT.Publisher.set_device_count(socket.assigns.simulation_id, new_total_count)
 
-              # Broadcast update to simulation management page
-              Phoenix.PubSub.broadcast(AppBackend.PubSub, "simulations", {:simulation_updated, updated_simulation})
+            # Broadcast update to simulation management page
+            Phoenix.PubSub.broadcast(AppBackend.PubSub, "simulations", {:simulation_updated, updated_simulation})
 
-              {:noreply,
-                assign(socket,
-                  show_add_devices_modal: false,
-                  add_device_quantities: %{},
-                  message: "Added devices successfully!"
-                )
-              }
+            # Add new devices while preserving existing device states
+            # Use the current filtered devices to preserve their state
+            existing_devices = Map.values(socket.assigns.device_value_map)
+            new_device_count = new_total_count - socket.assigns.device_count
+
+            new_devices = if new_device_count > 0 do
+              # Generate new devices with IDs starting from the highest existing ID + 1
+              max_existing_id = existing_devices |> Enum.map(& &1["id"]) |> Enum.max(fn -> 0 end)
+
+              (max_existing_id + 1)..(max_existing_id + new_device_count)
+              |> Enum.map(fn n ->
+                status = case rem(n, 2) do
+                  0 -> "🌐 Online"
+                  _ -> "🔴 Offline"
+                end
+
+                device_type = case rem(n, 2) do
+                  0 -> "hvac_fan_001"
+                  _ -> "air_sensor_001"
+                end
+
+                location = case rem(n, 4) do
+                  0 -> "Office Floor 1"
+                  1 -> "Office Floor 2"
+                  2 -> "Conference Room A"
+                  _ -> "Server Room"
+                end
+
+                %{
+                  "id" => n,
+                  "location" => location,
+                  "status" => status,
+                  "battery" => "#{rem(n, 100)}%",
+                  "frequency" => "#{50 + rem(n, 30)}Hz",
+                  "type" => device_type,
+                  "value" => nil,
+                  "last_updated" => nil,
+                  "selected" => false
+                }
+              end)
+            else
+              []
+            end
+
+            # Combine existing devices (with preserved state) and new devices, then sort by ID
+            updated_device_list = (existing_devices ++ new_devices) |> Enum.sort_by(& &1["id"])
+            updated_device_map = updated_device_list |> Enum.map(&{&1["id"], &1}) |> Enum.into(%{})
+
+            filtered_devices = AppBackend.Devices.filter_devices(
+              updated_device_list,
+              %{search_term: socket.assigns.search_term, status_filter: socket.assigns.status_filter}
+            ) |> Enum.sort_by(& &1["id"])
+
+            filtered_device_map = filtered_devices |> Enum.map(&{&1["id"], &1}) |> Enum.into(%{})
+            pagination_result = paginate_devices(filtered_devices, 1, socket.assigns.page_size)
+
+            {:noreply,
+              assign(socket,
+                show_add_devices_modal: false,
+                add_device_quantities: %{},
+                message: "Added devices successfully!",
+                device_value_map: filtered_device_map,
+                device_value_list: pagination_result.devices,
+                original_device_value_map: updated_device_map,
+                all_devices: filtered_devices,
+                current_page: 1,
+                total_pages: pagination_result.total_pages,
+                total_devices: pagination_result.total_devices,
+                device_count: new_total_count
+              )
+            }
 
             {:error, changeset} ->
               Logger.error("Failed to update simulation: #{inspect(changeset)}")
@@ -334,7 +425,7 @@ defmodule AppWeb.DeviceControlLive do
     filtered_devices = AppBackend.Devices.filter_devices(
       all_devices,
       %{search_term: search_term, search_type: socket.assigns.search_type, status_filter: socket.assigns.status_filter}
-    )
+    ) |> Enum.sort_by(& &1["id"])
 
     filtered_device_map =
       filtered_devices
@@ -357,7 +448,7 @@ defmodule AppWeb.DeviceControlLive do
     filtered_devices = AppBackend.Devices.filter_devices(
       all_devices,
       %{search_term: socket.assigns.search_term, status_filter: status_filter}
-    )
+    ) |> Enum.sort_by(& &1["id"])
 
     filtered_device_map =
       filtered_devices
@@ -382,6 +473,40 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
+  def handle_event("next_page", _params, socket) do
+    if socket.assigns.current_page < socket.assigns.total_pages do
+      new_page = socket.assigns.current_page + 1
+      pagination_result = paginate_devices(socket.assigns.all_devices, new_page, socket.assigns.page_size)
+
+      {:noreply, assign(socket,
+        current_page: new_page,
+        device_value_list: pagination_result.devices,
+        total_pages: pagination_result.total_pages,
+        total_devices: pagination_result.total_devices
+      )}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def handle_event("prev_page", _params, socket) do
+    if socket.assigns.current_page > 1 do
+      new_page = socket.assigns.current_page - 1
+      pagination_result = paginate_devices(socket.assigns.all_devices, new_page, socket.assigns.page_size)
+
+      {:noreply, assign(socket,
+        current_page: new_page,
+        device_value_list: pagination_result.devices,
+        total_pages: pagination_result.total_pages,
+        total_devices: pagination_result.total_devices
+      )}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
     def handle_info({:device_value_append, entry}, socket) do
       # Get existing device to preserve status and other fields
       existing_device = Map.get(socket.assigns.device_value_map, entry["id"], %{})
@@ -401,22 +526,31 @@ defmodule AppWeb.DeviceControlLive do
       updated_device_value_map = Map.put(socket.assigns.device_value_map, entry["id"], updated_entry)
       updated_original_device_value_map = Map.put(socket.assigns.original_device_value_map, entry["id"], updated_entry)
 
+      # Ensure original device map maintains order
+      updated_original_device_value_map = updated_original_device_value_map |> Enum.sort_by(fn {_id, device} -> device["id"] end) |> Enum.into(%{})
+
       # Apply current filters to the updated original map
       filtered_devices = AppBackend.Devices.filter_devices(
         Map.values(updated_original_device_value_map),
         %{search_term: socket.assigns.search_term, status_filter: socket.assigns.status_filter}
-      )
+      ) |> Enum.sort_by(& &1["id"])
 
       filtered_device_map =
         filtered_devices
         |> Enum.map(fn device -> {device["id"], device} end)
         |> Enum.into(%{})
 
+      # Re-paginate the filtered devices
+      pagination_result = paginate_devices(filtered_devices, socket.assigns.current_page, socket.assigns.page_size)
+
       {:noreply,
         assign(socket,
           device_value_map: filtered_device_map,
-          device_value_list: filtered_devices,
-          original_device_value_map: updated_original_device_value_map
+          device_value_list: pagination_result.devices,
+          original_device_value_map: updated_original_device_value_map,
+          all_devices: filtered_devices,
+          total_pages: pagination_result.total_pages,
+          total_devices: pagination_result.total_devices
         )}
     end
 
@@ -546,8 +680,8 @@ defmodule AppWeb.DeviceControlLive do
         "battery" => "#{rem(n, 100)}%",
         "frequency" => "#{50 + rem(n, 30)}Hz",
         "type" => device_type,
-        "value" => "#{20 + rem(n, 60)}",
-        "last_updated" => DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"),
+        "value" => nil,
+        "last_updated" => nil,
         "selected" => false
       }
     end)
@@ -725,42 +859,70 @@ defmodule AppWeb.DeviceControlLive do
         </div>
       <% end %>
 
+      <!-- Pagination Controls -->
+      <div class="flex justify-between items-center mb-6">
+        <button
+          phx-click="prev_page"
+          disabled={@current_page == 1}
+          class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white border border-gray-600 rounded-lg hover:bg-gray-600 hover:border-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-gray-800 disabled:bg-transparent disabled:text-gray-500 disabled:border-gray-700 disabled:cursor-not-allowed transition-all duration-200"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+          </svg>
+          Previous
+        </button>
 
-        <div class="bg-gray-800 rounded-lg overflow-hidden">
-          <table class="w-full border-collapse">
-            <thead class="bg-gray-700">
+        <div class="flex items-center gap-6">
+          <span class="text-sm font-medium text-gray-300">Page <%= @current_page %> of <%= @total_pages %></span>
+        </div>
+
+        <button
+          phx-click="next_page"
+          disabled={@current_page == @total_pages}
+          class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white border border-gray-600 rounded-lg hover:bg-gray-600 hover:border-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-gray-800 disabled:bg-transparent disabled:text-gray-500 disabled:border-gray-700 disabled:cursor-not-allowed transition-all duration-200"
+        >
+          Next
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="bg-gray-800 rounded-lg overflow-hidden">
+        <table class="w-full border-collapse">
+          <thead class="bg-gray-700">
             <tr>
               <%= for header <- @device_table_headers do %>
-                  <th class="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider border-r border-gray-600 last:border-r-0"><%= header %></th>
+                <th class="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider border-r border-gray-600 last:border-r-0"><%= header %></th>
               <% end %>
             </tr>
           </thead>
 
-            <tbody id="device-table-body" phx-update="replace" class="bg-gray-800 divide-y divide-gray-700">
+          <tbody id="device-table-body" phx-update="replace" class="bg-gray-800 divide-y divide-gray-700">
             <%= for entry <- @device_value_list do %>
-                <tr id={"device-#{entry["id"]}"} class="hover:bg-gray-700 transition-colors">
-                  <td class="px-4 py-3 text-sm text-white border-r border-gray-600"><%= entry["id"] %></td>
-                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600">TBD</td>
-                  <td class="px-4 py-3 text-sm text-white border-r border-gray-600"><%= entry["status"] %></td>
-                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600">TBD</td>
-                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600">TBD</td>
-                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600">TBD</td>
-                  <td class="px-4 py-3 text-sm text-white border-r border-gray-600"><%= entry["value"] %></td>
-                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= entry["last_updated"] %></td>
-                  <td class="px-4 py-3 text-center">
+              <tr id={"device-#{entry["id"]}"} class="hover:bg-gray-700 transition-colors">
+                <td class="px-4 py-3 text-sm text-white border-r border-gray-600"><%= entry["id"] %></td>
+                <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= entry["location"] %></td>
+                <td class="px-4 py-3 text-sm text-white border-r border-gray-600"><%= entry["status"] %></td>
+                <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= entry["battery"] %></td>
+                <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= entry["frequency"] %></td>
+                <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= entry["type"] %></td>
+                <td class="px-4 py-3 text-sm text-white border-r border-gray-600"><%= entry["value"] %></td>
+                <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= entry["last_updated"] %></td>
+                <td class="px-4 py-3 text-center">
                   <input
                     type="checkbox"
                     phx-click="toggle_row"
                     phx-value-id={entry["id"]}
                     checked={entry["selected"]}
-                      class="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:ring-blue-500 focus:ring-2"
+                    class="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:ring-blue-500 focus:ring-2"
                   />
                 </td>
               </tr>
             <% end %>
           </tbody>
         </table>
-        </div>
+      </div>
     </div>
 
     <%!-- Add Devices Modal --%>
