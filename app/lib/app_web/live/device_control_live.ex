@@ -9,7 +9,6 @@ defmodule AppWeb.DeviceControlLive do
   use AppWeb, :live_view
   alias AppBackend.Simulations
   alias AppBackend.Simulations.Simulation
-  alias AppBackend.Devices
   require Logger
 
   @impl true
@@ -83,21 +82,17 @@ defmodule AppWeb.DeviceControlLive do
         # current_user: current_user,
         device_table_headers: device_table_headers,
         device_value_map: device_value_map,
-        device_value_list: pagination_result.devices,
-<<<<<<< HEAD
         # Store original unfiltered devices
         original_device_value_map: device_value_map,
-        show_filters_modal: false,
-        search_term: "",
-        search_type: "contains",
-        status_filter: "all",
-=======
->>>>>>> c53a155b61b492ac3695ee403940984fd96921e8
+        device_value_list: pagination_result.devices,
         all_devices: device_value_list,
         current_page: current_page,
         page_size: page_size,
         total_pages: pagination_result.total_pages,
-        total_devices: pagination_result.total_devices
+        total_devices: pagination_result.total_devices,
+        show_filters_modal: false,
+        search_term: "",
+        status_filter: "all"
       )}
   end
 
@@ -319,7 +314,6 @@ defmodule AppWeb.DeviceControlLive do
     # Reset all filter values to default/empty state
     {:noreply, assign(socket,
       search_term: "",
-      search_type: "contains",
       status_filter: "all",
       device_value_list: pagination_result.devices,
       device_value_map: socket.assigns.original_device_value_map,
@@ -443,17 +437,6 @@ defmodule AppWeb.DeviceControlLive do
     if socket.assigns.current_page < socket.assigns.total_pages do
       new_page = socket.assigns.current_page + 1
       pagination_result = paginate_devices(socket.assigns.all_devices, new_page, socket.assigns.page_size)
-<<<<<<< HEAD
-
-      {:noreply, assign(socket,
-        current_page: new_page,
-        device_value_list: pagination_result.devices,
-        total_pages: pagination_result.total_pages,
-        total_devices: pagination_result.total_devices
-      )}
-    else
-      {:noreply, socket}
-=======
 
       {:noreply, assign(socket,
         current_page: new_page,
@@ -483,94 +466,49 @@ defmodule AppWeb.DeviceControlLive do
 
   @impl true
     def handle_info({:device_value_append, entry}, socket) do
-      # add current timestamp to entry when value is updated
-      entry =
-        entry
-        |> Map.put("selected", Map.get(entry, "selected", false))
-        |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
+      # Get existing device to preserve status and other fields
+      existing_device = Map.get(socket.assigns.device_value_map, entry["id"], %{})
+      is_new_device = Map.get(existing_device, "status") == nil
 
-      device_value_map = Map.put(socket.assigns.device_value_map, entry["id"], entry)
-      all_devices =
-        device_value_map
-        |> Map.values()
-        |> Enum.sort_by(& &1["id"])
+      # Check if this is a new device (no existing status)
+      is_new_device = Map.get(existing_device, "status") == nil
+
+      # Merge new entry with existing device, preserving status and other fields
+      updated_entry =
+        existing_device
+        |> Map.merge(entry)
+        |> Map.put("selected", Map.get(existing_device, "selected", false))
+        |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
+        |> Map.put("status", Map.get(existing_device, "status", "🔴 Offline"))  # Default status for new devices
+
+      # Update both the current filtered map and the original unfiltered map
+      updated_device_value_map = Map.put(socket.assigns.device_value_map, entry["id"], updated_entry)
+      updated_original_device_value_map = Map.put(socket.assigns.original_device_value_map, entry["id"], updated_entry)
+
+      # Apply current filters to the updated devices
+      filtered_devices = AppBackend.Devices.filter_devices(
+        Map.values(updated_original_device_value_map),
+        %{search_term: socket.assigns.search_term, status_filter: socket.assigns.status_filter}
+      )
+
+      filtered_device_map =
+        filtered_devices
+        |> Enum.map(fn device -> {device["id"], device} end)
+        |> Enum.into(%{})
 
       # Re-paginate with current page
-      pagination_result = paginate_devices(all_devices, socket.assigns.current_page, socket.assigns.page_size)
+      pagination_result = paginate_devices(filtered_devices, socket.assigns.current_page, socket.assigns.page_size)
 
       {:noreply,
         assign(socket,
-          device_value_map: device_value_map,
-          all_devices: all_devices,
+          device_value_map: filtered_device_map,
           device_value_list: pagination_result.devices,
+          original_device_value_map: updated_original_device_value_map,
+          all_devices: filtered_devices,
           total_pages: pagination_result.total_pages,
           total_devices: pagination_result.total_devices
         )}
->>>>>>> c53a155b61b492ac3695ee403940984fd96921e8
     end
-  end
-
-  @impl true
-  def handle_event("prev_page", _params, socket) do
-    if socket.assigns.current_page > 1 do
-      new_page = socket.assigns.current_page - 1
-      pagination_result = paginate_devices(socket.assigns.all_devices, new_page, socket.assigns.page_size)
-
-      {:noreply, assign(socket,
-        current_page: new_page,
-        device_value_list: pagination_result.devices,
-        total_pages: pagination_result.total_pages,
-        total_devices: pagination_result.total_devices
-      )}
-    else
-      {:noreply, socket}
-    end
-  end
-
-  @impl true
-  def handle_info({:device_value_append, entry}, socket) do
-    # Get existing device to preserve status and other fields
-    existing_device = Map.get(socket.assigns.device_value_map, entry["id"], %{})
-
-    # Check if this is a new device (no existing status)
-    is_new_device = Map.get(existing_device, "status") == nil
-
-    # Merge new entry with existing device, preserving status and other fields
-    updated_entry =
-      existing_device
-      |> Map.merge(entry)
-      |> Map.put("selected", Map.get(existing_device, "selected", false))
-      |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
-      |> Map.put("status", Map.get(existing_device, "status", "🔴 Offline"))  # Default status for new devices
-
-    # Update both the current filtered map and the original unfiltered map
-    updated_device_value_map = Map.put(socket.assigns.device_value_map, entry["id"], updated_entry)
-    updated_original_device_value_map = Map.put(socket.assigns.original_device_value_map, entry["id"], updated_entry)
-
-    # Apply current filters to the updated original map
-    filtered_devices = AppBackend.Devices.filter_devices(
-      Map.values(updated_original_device_value_map),
-      %{search_term: socket.assigns.search_term, status_filter: socket.assigns.status_filter}
-    )
-
-    filtered_device_map =
-      filtered_devices
-      |> Enum.map(fn device -> {device["id"], device} end)
-      |> Enum.into(%{})
-
-    # Re-paginate with current page
-    pagination_result = paginate_devices(filtered_devices, socket.assigns.current_page, socket.assigns.page_size)
-
-    {:noreply,
-      assign(socket,
-        device_value_map: filtered_device_map,
-        device_value_list: pagination_result.devices,
-        original_device_value_map: updated_original_device_value_map,
-        all_devices: filtered_devices,
-        total_pages: pagination_result.total_pages,
-        total_devices: pagination_result.total_devices
-      )}
-  end
 
   # Handle device count updates (now simulation_id included in broadcast)
   @impl true
@@ -645,22 +583,6 @@ defmodule AppWeb.DeviceControlLive do
     end
   end
 
-  # Helper function to load simulation state from database
-  defp load_simulation_state(simulation_id) do
-    case AppBackend.Simulations.get_simulation(simulation_id) do
-      nil ->
-        %{device_count: 0, device_status: []}
-
-      simulation ->
-        Logger.info("Loaded simulation state for #{simulation_id}")
-
-        %{
-          device_count: Simulation.device_count(simulation),
-          device_status: []
-        }
-    end
-  end
-
   defp load_devices_for_simulation(simulation_id) do
     simulation = AppBackend.Simulations.get_simulation(simulation_id)
 
@@ -678,28 +600,15 @@ defmodule AppWeb.DeviceControlLive do
         _ -> "🔴 Offline"
       end
 
-      # Create more realistic device data for testing
-      device_type = case rem(n, 2) do
-        0 -> "hvac_fan_001"
-        _ -> "air_sensor_001"
-      end
-
-      location = case rem(n, 4) do
-        0 -> "Office Floor 1"
-        1 -> "Office Floor 2"
-        2 -> "Conference Room A"
-        _ -> "Server Room"
-      end
-
       %{
         "id" => n,
-        "location" => location,
+        "location" => nil,
         "status" => status,
-        "battery" => "#{rem(n, 100)}%",
-        "frequency" => "#{50 + rem(n, 30)}Hz",
-        "type" => device_type,
-        "value" => "#{20 + rem(n, 60)}",
-        "last_updated" => DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"),
+        "battery" => nil,
+        "frequency" => nil,
+        "type" => nil,
+        "value" => nil,
+        "last_updated" => nil,
         "selected" => false
       }
     end)
@@ -745,9 +654,6 @@ defmodule AppWeb.DeviceControlLive do
             <input
               type="text"
               placeholder="Search devices..."
-              value={@search_term}
-              phx-change="search_change"
-              phx-debounce="150"
               class="pl-10 pr-4 py-2 bg-gray-700 text-white border border-gray-600 rounded-md w-80 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
             />
             <!-- Search Icon -->
@@ -757,7 +663,7 @@ defmodule AppWeb.DeviceControlLive do
                 <path d="m21 21-4.35-4.35"></path>
               </svg>
             </div>
-      </div>
+          </div>
 
           <!-- Filter Button -->
           <button
@@ -812,112 +718,6 @@ defmodule AppWeb.DeviceControlLive do
         </div>
       </div>
 
-<<<<<<< HEAD
-      <!-- Advanced Filtering Modal -->
-      <%= if @show_filters_modal do %>
-        <div class="fixed inset-0 bg-black/60 flex items-center justify-center z-50" phx-click="close_filters_modal">
-        <div class="bg-gray-800 rounded-lg p-6 w-full max-w-md shadow-xl border border-gray-600" phx-click="stop_propagation">
-          <div class="flex justify-between items-center mb-6">
-            <h3 class="text-xl font-bold text-white">Advanced Filtering</h3>
-            <button phx-click="close_filters_modal" class="text-gray-400 hover:text-white transition-colors">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="18" y1="6" x2="6" y2="18"></line>
-                <line x1="6" y1="6" x2="18" y2="18"></line>
-              </svg>
-            </button>
-          </div>
-=======
-      <!-- Pagination Controls -->
-      <div class="flex justify-between items-center mb-6 px-6 py-4 bg-white border border-gray-200 rounded-xl shadow-sm">
-        <button
-          phx-click="prev_page"
-          disabled={@current_page == 1}
-          class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 bg-gray-50 border border-gray-300 rounded-lg hover:bg-gray-100 hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:bg-gray-100 disabled:text-gray-400 disabled:border-gray-200 disabled:cursor-not-allowed transition-all duration-200"
-        >
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
-          </svg>
-          Previous
-        </button>
-
-        <div class="flex items-center gap-6">
-          <span class="text-sm font-medium text-gray-600 mx-2">Page <%= @current_page % of <%= @total_pages %></span>
-        </div>
-
-        <button
-          phx-click="next_page"
-          disabled={@current_page == @total_pages}
-          class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 bg-gray-50 border border-gray-300 rounded-lg hover:bg-gray-100 hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:bg-gray-100 disabled:text-gray-400 disabled:border-gray-200 disabled:cursor-not-allowed transition-all duration-200"
-        >
-          Next
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
-          </svg>
-        </button>
-      </div>
-
-        <table class="device-table">
-          <thead>
-            <tr>
-              <%= for header <- @device_table_headers do %>
-                <th><%= header %></th>
-              <% end %>
-            </tr>
-          </thead>
->>>>>>> c53a155b61b492ac3695ee403940984fd96921e8
-
-            <form phx-submit="apply_filters">
-              <div class="space-y-4">
-                <!-- Search Term with Options -->
-                <div>
-                  <label class="block text-white text-sm font-medium mb-2">Search Term</label>
-                  <div class="flex gap-2">
-                    <select
-                      name="search_type"
-                      class="bg-gray-700 text-white border border-gray-600 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      <option value="contains" selected={@search_type == "contains"}>Contains</option>
-                      <option value="starts_with" selected={@search_type == "starts_with"}>Starts With</option>
-                      <option value="ends_with" selected={@search_type == "ends_with"}>Ends With</option>
-                    </select>
-                    <input
-                      type="text"
-                      name="search_term"
-                      placeholder="Enter search term..."
-                      value={@search_term}
-                      class="bg-gray-700 text-white border border-gray-600 rounded-md px-3 py-2 text-sm flex-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-                </div>
-
-                <!-- Status Filter -->
-                <div>
-                  <label class="block text-white text-sm font-medium mb-2">Status</label>
-                  <select
-                    name="status_filter"
-                    class="bg-gray-700 text-white border border-gray-600 rounded-md px-3 py-2 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value="all" selected={@status_filter == "all"}>All</option>
-                    <option value="online" selected={@status_filter == "online"}>🌐 Online</option>
-                    <option value="offline" selected={@status_filter == "offline"}>🔴 Offline</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="mt-6 flex gap-3">
-                <button type="button" phx-click="clear_filters" class="flex-1 bg-gray-600 hover:bg-gray-500 text-white font-medium py-2 px-4 rounded-md transition-colors">
-                  Clear Filters
-                </button>
-                <button type="submit" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-md transition-colors">
-                  Apply Filters
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      <% end %>
-
-
       <!-- Pagination Controls -->
       <div class="flex justify-between items-center mb-6">
         <button
@@ -952,37 +752,96 @@ defmodule AppWeb.DeviceControlLive do
             <thead class="bg-gray-700">
               <tr>
                 <%= for header <- @device_table_headers do %>
-                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider border-r border-gray-600 last:border-r-0"><%= header %></th>
+                  <th class="px-4 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider border-r border-gray-600 last:border-r-0"><%= header %></th>
                 <% end %>
               </tr>
             </thead>
-
-            <tbody id="device-table-body" phx-update="replace" class="bg-gray-800 divide-y divide-gray-700">
-            <%= for entry <- @device_value_list do %>
-                <tr id={"device-#{entry["id"]}"} class="hover:bg-gray-700 transition-colors">
-                  <td class="px-4 py-3 text-sm text-white border-r border-gray-600"><%= entry["id"] %></td>
-                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600">TBD</td>
-                  <td class="px-4 py-3 text-sm text-white border-r border-gray-600"><%= entry["status"] %></td>
-                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600">TBD</td>
-                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600">TBD</td>
-                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600">TBD</td>
-                  <td class="px-4 py-3 text-sm text-white border-r border-gray-600"><%= entry["value"] %></td>
-                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= entry["last_updated"] %></td>
-                  <td class="px-4 py-3 text-center">
-                  <input
-                    type="checkbox"
-                    phx-click="toggle_row"
-                    phx-value-id={entry["id"]}
-                    checked={entry["selected"]}
+            <tbody class="bg-gray-800 divide-y divide-gray-700">
+              <%= for device <- @device_value_list do %>
+                <tr class="hover:bg-gray-700 transition-colors duration-150">
+                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= device["id"] %></td>
+                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= device["location"] %></td>
+                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= device["status"] %></td>
+                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= device["battery"] %></td>
+                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= device["frequency"] %></td>
+                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= device["type"] %></td>
+                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= device["value"] %></td>
+                  <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= device["last_updated"] %></td>
+                  <td class="px-4 py-3 text-sm text-gray-300">
+                    <input
+                      type="checkbox"
+                      checked={device["selected"]}
+                      phx-click="toggle_row"
+                      phx-value-id={device["id"]}
                       class="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:ring-blue-500 focus:ring-2"
-                  />
-                </td>
-              </tr>
-            <% end %>
-          </tbody>
-        </table>
+                    />
+                  </td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
         </div>
-    </div>
+
+      <!-- Advanced Filtering Modal -->
+      <%= if @show_filters_modal do %>
+        <div class="fixed inset-0 bg-black/60 flex items-center justify-center z-50" phx-click="close_filters_modal">
+        <div class="bg-gray-800 rounded-lg p-6 w-full max-w-md shadow-xl border border-gray-600" phx-click="stop_propagation">
+          <div class="flex justify-between items-center mb-6">
+            <h3 class="text-xl font-bold text-white">Advanced Filtering</h3>
+            <button phx-click="close_filters_modal" class="text-gray-400 hover:text-white transition-colors">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
+
+            <div class="space-y-4">
+              <!-- Device ID Filter -->
+              <div>
+                <label class="block text-white text-sm font-medium mb-2">Device ID</label>
+                <div class="flex gap-2">
+                  <select class="bg-gray-700 text-white border border-gray-600 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="exact">Exact</option>
+                    <option value="contains">Contains</option>
+                    <option value="starts">Starts With</option>
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="ID"
+                    value={@search_term}
+                    class="bg-gray-700 text-white border border-gray-600 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 flex-1"
+                  />
+                </div>
+              </div>
+
+              <!-- Status Filter -->
+              <div>
+                <label class="block text-white text-sm font-medium mb-2">Status</label>
+                <select
+                  class="bg-gray-700 text-white border border-gray-600 rounded-md px-3 py-2 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  value={@status_filter}
+                >
+                  <option value="all">All</option>
+                  <option value="online">🌐 Online</option>
+                  <option value="offline">🔴 Offline</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="mt-6 flex gap-3">
+              <button phx-click="clear_filters" class="flex-1 bg-gray-600 hover:bg-gray-500 text-white font-medium py-2 px-4 rounded-md transition-colors">
+                Clear Selection
+              </button>
+              <button phx-click="close_filters_modal" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-md transition-colors">
+                Apply Filters
+              </button>
+            </div>
+          </div>
+        </div>
+      <% end %>
+
+
 
     <%!-- Add Devices Modal --%>
     <%= if @show_add_devices_modal do %>
@@ -1033,6 +892,7 @@ defmodule AppWeb.DeviceControlLive do
         </div>
       </div>
     <% end %>
+    </div>
     """
   end
 end
