@@ -1,0 +1,203 @@
+defmodule AppWeb.DeviceControlLive do
+  @moduledoc """
+  Main LiveView for device control interface.
+  Delegates to specialized modules for filtering, pagination, and device operations.
+  """
+
+  use AppWeb, :live_view
+  alias AppBackend.Simulations
+  alias AppBackend.Simulations.SimulationState
+  alias AppWeb.DeviceControlLive.{Filters, Pagination, DeviceOperations, State}
+  require Logger
+
+  @page_size 20
+
+  @impl true
+  def mount(%{"sim" => simulation_id}, _session, socket) do
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(AppBackend.PubSub, "simulation_state:#{simulation_id}")
+      Logger.info("[DeviceControlLive] Subscribing to simulation_state:#{simulation_id}")
+    end
+
+    initial_state = State.load_initial_state(simulation_id)
+    device_models = State.load_device_models(simulation_id)
+
+    socket = State.initialize_socket(socket, simulation_id, initial_state, device_models, @page_size)
+
+    {:ok, socket}
+  end
+
+  # PubSub message handlers
+  @impl true
+  def handle_info({:device_updated, device_id, updated_device}, socket) do
+    {:noreply, State.update_single_device(socket, device_id, updated_device)}
+  end
+
+  @impl true
+  def handle_info({:state_updated, new_state}, socket) do
+    {:noreply, State.handle_full_state_update(socket, new_state)}
+  end
+
+  @impl true
+  def handle_info({:device_count_updated, sim_id, count}, socket) do
+    if to_string(sim_id) == to_string(socket.assigns.simulation_id) do
+      {:noreply, assign(socket,
+        device_count: count,
+        new_device_count: count,
+        loading: false,
+        message: "Device count updated to #{count}"
+      )}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def handle_info({:device_status_append, %{"simulation_id" => sim_id}}, socket) do
+    if to_string(sim_id) == to_string(socket.assigns.simulation_id) do
+      {:noreply, socket}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def handle_info({:device_count_error, error_msg}, socket) do
+    {:noreply, assign(socket, loading: false, message: error_msg)}
+  end
+
+  @impl true
+  def handle_info({{Tortoise, _client_id}, _ref, _result}, socket) do
+    {:noreply, socket}
+  end
+
+  @impl true
+  def handle_info(msg, socket) do
+    Logger.debug("[DeviceControlLive] Unhandled message: #{inspect(msg)}")
+    {:noreply, socket}
+  end
+
+  # Event handlers - Pagination
+  @impl true
+  def handle_event("next_page", _params, socket) do
+    {:noreply, Pagination.next_page(socket)}
+  end
+
+  @impl true
+  def handle_event("prev_page", _params, socket) do
+    {:noreply, Pagination.prev_page(socket)}
+  end
+
+  # Event handlers - Filtering
+  @impl true
+  def handle_event("show_filters_modal", _params, socket) do
+    {:noreply, assign(socket, show_filters_modal: true)}
+  end
+
+  @impl true
+  def handle_event("close_filters_modal", _params, socket) do
+    {:noreply, assign(socket, show_filters_modal: false)}
+  end
+
+  @impl true
+  def handle_event("clear_filters", _params, socket) do
+    {:noreply, Filters.clear_filters(socket)}
+  end
+
+  @impl true
+  def handle_event("apply_filters", params, socket) do
+    {:noreply, Filters.apply_filters(socket, params)}
+  end
+
+  @impl true
+  def handle_event("search_change", %{"value" => search_term}, socket) do
+    {:noreply, Filters.update_search(socket, search_term)}
+  end
+
+  # Event handlers - Device Operations
+  @impl true
+  def handle_event("toggle_actions_dropdown", _params, socket) do
+    {:noreply, assign(socket, show_actions_dropdown: !socket.assigns.show_actions_dropdown)}
+  end
+
+  @impl true
+  def handle_event("show_add_devices_modal", _params, socket) do
+    {:noreply, assign(socket, show_actions_dropdown: false, show_add_devices_modal: true)}
+  end
+
+  @impl true
+  def handle_event("close_add_devices_modal", _params, socket) do
+    {:noreply, assign(socket, show_add_devices_modal: false, add_device_quantities: %{})}
+  end
+
+  @impl true
+  def handle_event("add_devices", params, socket) do
+    {:noreply, DeviceOperations.add_devices(socket, params)}
+  end
+
+  @impl true
+  def handle_event("remove_selected_devices", _params, socket) do
+    {:noreply, DeviceOperations.remove_selected_devices(socket)}
+  end
+
+  @impl true
+  def handle_event("toggle_row", %{"id" => device_id}, socket) do
+    {:noreply, DeviceOperations.toggle_device_selection(socket, device_id)}
+  end
+
+  # Event handlers - UI
+  @impl true
+  def handle_event("clear_message", _params, socket) do
+    {:noreply, assign(socket, message: nil)}
+  end
+
+  @impl true
+  def handle_event("close_dropdown", _params, socket) do
+    {:noreply, assign(socket, show_actions_dropdown: false)}
+  end
+
+  @impl true
+  def handle_event("stop_propagation", _params, socket) do
+    {:noreply, socket}
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <div phx-click="close_dropdown">
+      <AppWeb.DeviceControlLive.Header.render device_count={@device_count} message={@message} />
+
+      <AppWeb.DeviceControlLive.Toolbar.render
+        search_term={@search_term}
+        total_devices={@total_devices}
+        device_count={@device_count}
+        show_actions_dropdown={@show_actions_dropdown}
+      />
+
+      <AppWeb.DeviceControlLive.FilterModal.render
+        show_filters_modal={@show_filters_modal}
+        search_term={@search_term}
+        search_type={@search_type}
+        status_filter={@status_filter}
+      />
+
+      <AppWeb.DeviceControlLive.DeviceTable.render
+        device_table_headers={@device_table_headers}
+        device_value_list={@device_value_list}
+      />
+
+      <AppWeb.DeviceControlLive.PaginationControls.render
+        current_page={@current_page}
+        total_pages={@total_pages}
+        page_size={@page_size}
+        total_devices={@total_devices}
+      />
+
+      <AppWeb.DeviceControlLive.AddDevicesModal.render
+        show_add_devices_modal={@show_add_devices_modal}
+        device_models={@device_models}
+      />
+    </div>
+    """
+  end
+end

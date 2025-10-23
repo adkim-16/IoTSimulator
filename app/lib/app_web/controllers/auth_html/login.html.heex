@@ -3,10 +3,22 @@
   input::placeholder {
     color: #888 !important;
   }
+
+  /* Make the input borders consistent */
+  input {
+    border: 1px solid #555;
+  }
+
+  /* Tint icons to match the border color (#555) */
+  .input-icon {
+    filter: brightness(1.2) saturate(100%) invert(33%) sepia(0%) saturate(0%) hue-rotate(190deg) contrast(95%);
+    opacity: 0.9;
+  }
 </style>
+
 <div style="max-width: 400px; margin: 50px auto; padding: 20px; border: 1px solid #555; border-radius: 8px; background: #2a2d31; text-align: center;">
-  <h2 style=" margin-bottom: 5px; color: white">Welcome</h2>
-  <p style="margin-bottom: 30px; font-weight: lighter; color: #ccc">Sign in to access your simulation</p>
+  <h2 style="margin-bottom: 5px; color: white;">Welcome</h2>
+  <p style="margin-bottom: 30px; font-weight: lighter; color: #ccc;">Sign in to access your simulation</p>
 
   <%= if @flash[:error] do %>
     <div style="background: #fee; color: #c33; padding: 10px; margin-bottom: 20px; border-radius: 4px;">
@@ -25,7 +37,8 @@
     
     <div style="position: relative; margin-bottom: 15px;">
       <img src="/assets/img/user.png" alt="user" 
-            style="position:absolute; left:10px; top:50%; transform:translateY(-50%); width:18px; height:18px; opacity:0.6;">
+           class="input-icon"
+           style="position:absolute; left:10px; top:50%; transform:translateY(-50%); width:18px; height:18px;">
      
       <input 
         type="text" 
@@ -33,14 +46,15 @@
         name="username" 
         placeholder="Enter username"
         required 
-        style="width: 100%; box-sizing: border-box; padding: 10px 10px 10px 40px; border: 1px solid #555; border-radius: 4px; font-size: 14px; background: #1a1d21; color: white;"
+        style="width: 100%; box-sizing: border-box; padding: 10px 10px 10px 40px; border-radius: 4px; font-size: 14px; background: #1a1d21; color: white;"
         onfocus="this.placeholder=''" onblur="if(this.value==='') {this.placeholder='Enter username'}"
       />
     </div>
     
     <div style="position: relative; margin-bottom: 15px;">
       <img src="/assets/img/lock.png" alt="lock"
-            style="position:absolute; left:10px; top:50%; transform:translateY(-50%); width:18px; height:18px; opacity:0.6;">
+           class="input-icon"
+           style="position:absolute; left:10px; top:50%; transform:translateY(-50%); width:18px; height:18px;">
       
       <input 
         type="password" 
@@ -48,13 +62,13 @@
         name="password" 
         placeholder="Enter password"
         required 
-        style="width: 100%; box-sizing: border-box; padding: 10px 10px 10px 40px; border: 1px solid #555; border-radius: 4px; font-size: 14px; background: #1a1d21; color: white;"
+        style="width: 100%; box-sizing: border-box; padding: 10px 40px; border-radius: 4px; font-size: 14px; background: #1a1d21; color: white;"
         onfocus="this.placeholder=''" onblur="if(this.value==='') {this.placeholder='Enter password'}"
       />
 
-      <img id="toggleEye" src="/assets/img/visible.png" alt="toggle password"
-            style="position:absolute; right:10px; top:50%; transform:translateY(-50%); width:20px; height:20px; opacity:0.6; cursor:pointer;"
-            onclick="togglePassword()">
+      <img id="toggleEye" src="/assets/img/visible.png" alt="toggle password" class="input-icon"
+           style="position:absolute; right:10px; top:50%; transform:translateY(-50%); width:20px; height:20px; opacity:0.6; cursor:pointer;"
+           onclick="togglePassword()">
     </div>
     
     <button 
@@ -64,22 +78,20 @@
       Login
     </button>
   </form>
-  
-  
 </div>
 
 <script>
-    function togglePassword() {
-      const password = document.getElementById("password");
-      const eye = document.getElementById("toggleEye");
+  function togglePassword() {
+    const password = document.getElementById("password");
+    const eye = document.getElementById("toggleEye");
 
-      if (password.type === "password") {
-        password.type = "text";
-        eye.src = "/assets/img/hide.png"; // alternate "hidden" icon
-      } else {
-        password.type = "password";
-        eye.src = "/assets/img/visible.png"; // normal eye icon
-      }
+    if (password.type === "password") {
+      password.type = "text";
+      eye.src = "/assets/img/hide.png";
+    } else {
+      password.type = "password";
+      eye.src = "/assets/img/visible.png";
     }
-  </script>
+  }
+</script>
 </body>
