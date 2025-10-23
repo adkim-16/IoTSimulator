@@ -9,7 +9,8 @@ defmodule AppWeb.DeviceControlLive do
   use AppWeb, :live_view
   alias AppBackend.Simulations
   alias AppBackend.Simulations.Simulation
-  alias AppBackend.Devices
+  alias AppBackend.Simulations.SimulationState
+  alias AppBackend.Devices.Devices
   require Logger
 
   @page_size 30
@@ -23,7 +24,7 @@ defmodule AppWeb.DeviceControlLive do
     end
 
     # Get state from GenServer instead of loading from DB
-    state = case AppBackend.SimulationState.get_state(simulation_id) do
+    state = case SimulationState.get_state(simulation_id) do
       {:error, :not_found} ->
         Logger.warning("No SimulationState GenServer found for #{simulation_id}")
         %{device_count: 0, device_status: %{}, device_value_map: %{}, device_value_list: []}
@@ -36,7 +37,7 @@ defmodule AppWeb.DeviceControlLive do
       "DEVICE_ID", "LOCATION", "STATUS", "BATTERY", "FREQUENCY", "TYPE", "VALUE", "LAST UPDATED", "SELECT"
     ]
 
-    device_models = case AppBackend.Simulations.get_simulation(simulation_id) do
+    device_models = case Simulations.get_simulation(simulation_id) do
       nil -> []
       simulation ->
         simulation.model_quantities
@@ -82,6 +83,23 @@ defmodule AppWeb.DeviceControlLive do
     )}
   end
 
+  # Handle an individual device update
+  @impl true
+  def handle_info({:device_updated, device_id, updated_device}, socket) do
+    updated_map = Map.put(socket.assigns.device_value_map, device_id, updated_device)
+
+    # Only update the changed device in the list
+    updated_list = Enum.map(socket.assigns.device_value_list, fn device ->
+      if device["id"] == device_id, do: updated_device, else: device
+    end)
+
+    {:noreply, assign(socket,
+      device_value_map: updated_map,
+      device_value_list: updated_list
+    )}
+  end
+
+  # Handle a full state update
   @impl true
   def handle_info({:state_updated, new_state}, socket) do
     # Apply current filters to new state
@@ -112,6 +130,7 @@ defmodule AppWeb.DeviceControlLive do
     )}
   end
 
+  # Handle pagination next event
   @impl true
   def handle_event("next_page", _params, socket) do
     if socket.assigns.current_page < socket.assigns.total_pages do
@@ -124,6 +143,7 @@ defmodule AppWeb.DeviceControlLive do
     end
   end
 
+  # Handle pagination previous event
   @impl true
   def handle_event("prev_page", _params, socket) do
     if socket.assigns.current_page > 1 do
@@ -136,21 +156,25 @@ defmodule AppWeb.DeviceControlLive do
     end
   end
 
+  # Handle toggle actions dropdown
   @impl true
   def handle_event("toggle_actions_dropdown", _params, socket) do
     {:noreply, assign(socket, show_actions_dropdown: !socket.assigns.show_actions_dropdown)}
   end
 
+  # Handle show add devices modal
   @impl true
   def handle_event("show_add_devices_modal", _params, socket) do
     {:noreply, assign(socket, show_actions_dropdown: false, show_add_devices_modal: true)}
   end
 
+  # Handle close add devices modal
   @impl true
   def handle_event("close_add_devices_modal", _params, socket) do
     {:noreply, assign(socket, show_add_devices_modal: false, add_device_quantities: %{})}
   end
 
+  # Handle adding devices event
   @impl true
   def handle_event("add_devices", params, socket) do
     Logger.info("Add devices event received with params: #{inspect(params)}")
@@ -168,7 +192,7 @@ defmodule AppWeb.DeviceControlLive do
       |> Enum.into(%{})
 
     if map_size(add_quantities) > 0 do
-      case AppBackend.Simulations.get_simulation(socket.assigns.simulation_id) do
+      case Simulations.get_simulation(socket.assigns.simulation_id) do
         nil ->
           {:noreply, assign(socket, message: "Simulation not found", show_add_devices_modal: false)}
 
@@ -178,11 +202,11 @@ defmodule AppWeb.DeviceControlLive do
               Map.put(acc, model_id, Map.get(acc, model_id, 0) + add_count)
             end)
 
-          case AppBackend.Simulations.update_simulation(simulation.id, %{model_quantities: new_model_quantities}) do
+          case Simulations.update_simulation(simulation.id, %{model_quantities: new_model_quantities}) do
             {:ok, updated_simulation} ->
-              new_total_count = AppBackend.Simulations.Simulation.device_count(updated_simulation)
+              new_total_count = Simulation.device_count(updated_simulation)
               AppBackend.MQTT.Publisher.set_device_count(socket.assigns.simulation_id, new_total_count)
-              AppBackend.SimulationState.update_device_count(socket.assigns.simulation_id, new_total_count)
+              SimulationState.update_device_count(socket.assigns.simulation_id, new_total_count)
               Phoenix.PubSub.broadcast(AppBackend.PubSub, "simulations", {:simulation_updated, updated_simulation})
 
               {:noreply, assign(socket,
@@ -200,6 +224,7 @@ defmodule AppWeb.DeviceControlLive do
     end
   end
 
+  # Handle remove devices event
   @impl true
   def handle_event("remove_selected_devices", _params, socket) do
     selected_devices =
@@ -207,14 +232,14 @@ defmodule AppWeb.DeviceControlLive do
       |> Enum.filter(fn device -> Map.get(device, "selected", false) end)
 
     if length(selected_devices) > 0 do
-      case AppBackend.Simulations.get_simulation(socket.assigns.simulation_id) do
+      case Simulations.get_simulation(socket.assigns.simulation_id) do
         nil ->
           {:noreply, assign(socket, message: "Simulation not found")}
 
         _simulation ->
           new_total_count = max(0, socket.assigns.device_count - length(selected_devices))
           AppBackend.MQTT.Publisher.set_device_count(socket.assigns.simulation_id, new_total_count)
-          AppBackend.SimulationState.update_device_count(socket.assigns.simulation_id, new_total_count)
+          SimulationState.update_device_count(socket.assigns.simulation_id, new_total_count)
 
           {:noreply, assign(socket,
             show_actions_dropdown: false,
@@ -226,6 +251,7 @@ defmodule AppWeb.DeviceControlLive do
     end
   end
 
+  # Handle selecting/deselecting a device row
   @impl true
   def handle_event("toggle_row", %{"id" => device_id}, socket) do
     updated_device_value_map =
@@ -233,7 +259,7 @@ defmodule AppWeb.DeviceControlLive do
         nil -> socket.assigns.device_value_map
         device ->
           updated_device = Map.put(device, "selected", !Map.get(device, "selected", false))
-          AppBackend.SimulationState.update_device(
+          SimulationState.update_device(
             socket.assigns.simulation_id,
             device_id,
             %{"selected" => updated_device["selected"]}
@@ -258,16 +284,19 @@ defmodule AppWeb.DeviceControlLive do
     )}
   end
 
+  # Handle show filters modal
   @impl true
   def handle_event("show_filters_modal", _params, socket) do
     {:noreply, assign(socket, show_filters_modal: true)}
   end
 
+  # Handle close filters modal
   @impl true
   def handle_event("close_filters_modal", _params, socket) do
     {:noreply, assign(socket, show_filters_modal: false)}
   end
 
+  # Handle clear filters
   @impl true
   def handle_event("clear_filters", _params, socket) do
     all_devices = Map.values(socket.assigns.original_device_value_map)
@@ -286,6 +315,7 @@ defmodule AppWeb.DeviceControlLive do
     )}
   end
 
+  # Handle filtering
   @impl true
   def handle_event("apply_filters", params, socket) do
     search_term = params["search_term"] || ""
@@ -311,6 +341,7 @@ defmodule AppWeb.DeviceControlLive do
     )}
   end
 
+  # Handle searching
   @impl true
   def handle_event("search_change", %{"value" => search_term}, socket) do
     all_devices = Map.values(socket.assigns.original_device_value_map)
@@ -329,21 +360,25 @@ defmodule AppWeb.DeviceControlLive do
     )}
   end
 
+  # Handle clear search
   @impl true
   def handle_event("clear_message", _params, socket) do
     {:noreply, assign(socket, message: nil)}
   end
 
+  # Handle close dropdown
   @impl true
   def handle_event("close_dropdown", _params, socket) do
     {:noreply, assign(socket, show_actions_dropdown: false)}
   end
 
+  # Prevent event propagation
   @impl true
   def handle_event("stop_propagation", _params, socket) do
     {:noreply, socket}
   end
 
+  # Handle device count updated message
   @impl true
   def handle_info({:device_count_updated, sim_id, count}, socket) do
     if to_string(sim_id) == to_string(socket.assigns.simulation_id) do
@@ -358,6 +393,7 @@ defmodule AppWeb.DeviceControlLive do
     end
   end
 
+  # Handle device status updates
   @impl true
   def handle_info({:device_status_append, %{"simulation_id" => sim_id} = _entry}, socket) do
     if to_string(sim_id) == to_string(socket.assigns.simulation_id) do
@@ -367,16 +403,19 @@ defmodule AppWeb.DeviceControlLive do
     end
   end
 
-  @impl true
-  def handle_info({{Tortoise, _client_id}, _ref, _result}, socket) do
-    {:noreply, socket}
-  end
-
+  # Handle device count error message
   @impl true
   def handle_info({:device_count_error, error_msg}, socket) do
     {:noreply, assign(socket, loading: false, message: error_msg)}
   end
 
+  # Handle unrecognized messages
+  @impl true
+  def handle_info({{Tortoise, _client_id}, _ref, _result}, socket) do
+    {:noreply, socket}
+  end
+
+  # Handle all other unrecognized messages
   @impl true
   def handle_info(msg, socket) do
     Logger.debug("[DeviceControlLive] Unhandled message: #{inspect(msg)}")

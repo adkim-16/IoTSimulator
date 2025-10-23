@@ -3,11 +3,10 @@ defmodule AppWeb.SimulationManagementLive do
 
   alias AppBackend.Simulations
   alias AppBackend.Simulations.Simulation
-  alias AppBackend.DockerManager
+  alias AppBackend.Simulations.SimulationManager
 
   @impl true
   def mount(_params, session, socket) do
-    current_user = get_current_user(session)
     simulations = Simulations.list_simulations()
 
     if connected?(socket), do: Phoenix.PubSub.subscribe(AppBackend.PubSub, "simulations")
@@ -20,7 +19,6 @@ defmodule AppWeb.SimulationManagementLive do
 
     {:ok,
      assign(socket,
-       current_user: current_user,
        simulations: simulations,
        device_models: device_models,
        model_quantities: %{},
@@ -28,19 +26,11 @@ defmodule AppWeb.SimulationManagementLive do
        starting_simulation_id: nil,
        stopping_simulation_id: nil,
        show_add_modal: false,
-       # Filtering state
        search_term: "",
        sort_by: "name",
        sort_direction: "asc",
        show_filters_modal: false
      )}
-  end
-
-  defp get_current_user(session) do
-    case session["user_id"] do
-      nil -> nil
-      user_id -> AppBackend.Accounts.get_user!(user_id)
-    end
   end
 
   # -- Modal events --
@@ -133,7 +123,7 @@ defmodule AppWeb.SimulationManagementLive do
         {:noreply, assign(socket, message: "Simulation not found")}
 
       simulation ->
-        DockerManager.stop_simulation_container(simulation.id)
+        SimulationManager.stop_simulation_container(simulation.id)
 
         case Simulations.delete_simulation(simulation_id) do
           {:ok, _simulation} ->
@@ -182,13 +172,13 @@ defmodule AppWeb.SimulationManagementLive do
   end
 
   defp simulation_running?(simulation) do
-    DockerManager.simulation_running?(simulation.id)
+    SimulationManager.simulation_running?(simulation.id)
   end
 
   # -- Simulation start/stop handling --
   @impl true
   def handle_info({:start_simulation, simulation}, socket) do
-    case DockerManager.start_simulation_container(simulation.id) do
+    case SimulationManager.start_simulation_container(simulation.id) do
       {:ok, _container_name} ->
         device_count = Simulation.device_count(simulation)
 
@@ -230,7 +220,7 @@ defmodule AppWeb.SimulationManagementLive do
 
   @impl true
   def handle_info({:stop_simulation, simulation}, socket) do
-    case DockerManager.stop_simulation_container(simulation.id) do
+    case SimulationManager.stop_simulation_container(simulation.id) do
       :ok ->
         {:noreply, assign(socket, message: "Stopping simulation...")}
 
@@ -248,7 +238,7 @@ defmodule AppWeb.SimulationManagementLive do
     updated_simulations =
       Enum.map(socket.assigns.simulations, fn sim ->
         if sim.id == simulation_id do
-          AppBackend.Simulations.get_simulation(sim.id)
+          Simulations.get_simulation(sim.id)
         else
           sim
         end

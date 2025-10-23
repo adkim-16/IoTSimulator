@@ -1,4 +1,4 @@
-defmodule AppBackend.DockerManager do
+defmodule AppBackend.Simulations.SimulationManager do
   @moduledoc """
   Manages Docker containers for IoT simulations
   """
@@ -19,7 +19,7 @@ defmodule AppBackend.DockerManager do
     name = container_name(simulation_id)
 
     # Start the GenServer first
-    case AppBackend.SimulationSupervisor.start_simulation(simulation_id) do
+    case AppBackend.Simulations.SimulationSupervisor.start_simulation(simulation_id) do
       {:ok, _pid} ->
         Logger.info("Started SimulationState GenServer for #{simulation_id}")
       {:error, {:already_started, _pid}} ->
@@ -73,7 +73,7 @@ defmodule AppBackend.DockerManager do
     {output, status} = System.cmd("docker", ["rm", "-f", name], stderr_to_stdout: true)
 
     # Stop the GenServer
-    AppBackend.SimulationSupervisor.stop_simulation(simulation_id)
+    AppBackend.Simulations.SimulationSupervisor.stop_simulation(simulation_id)
 
     if status == 0 do
       Logger.info("Stopped and removed container #{name}")

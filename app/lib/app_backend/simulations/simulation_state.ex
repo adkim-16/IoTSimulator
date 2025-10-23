@@ -1,4 +1,4 @@
-defmodule AppBackend.SimulationState do
+defmodule AppBackend.Simulations.SimulationState do
   use GenServer
   require Logger
 
@@ -50,7 +50,7 @@ defmodule AppBackend.SimulationState do
 
   def simulation_exists?(simulation_id) do
     sim_id = normalize_simulation_id(simulation_id)
-    case Registry.lookup(AppBackend.SimulationRegistry, sim_id) do
+    case Registry.lookup(AppBackend.Simulations.SimulationRegistry, sim_id) do
       [{_pid, _}] -> true
       [] -> false
     end
@@ -267,7 +267,7 @@ defmodule AppBackend.SimulationState do
     Phoenix.PubSub.broadcast(
       AppBackend.PubSub,
       "simulation_state:#{state.simulation_id}",
-      {:state_updated, new_state}
+      {:device_updated, device_id, updated_device} # Just broadcast the updated device
     )
 
     {:noreply, new_state}
@@ -303,6 +303,6 @@ defmodule AppBackend.SimulationState do
   defp safe_string_to_integer(id) when is_binary(id), do: String.to_integer(id)
 
   defp via_tuple(simulation_id) do
-    {:via, Registry, {AppBackend.SimulationRegistry, simulation_id}}
+    {:via, Registry, {AppBackend.Simulations.SimulationRegistry, simulation_id}}
   end
 end

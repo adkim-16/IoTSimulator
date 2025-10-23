@@ -1,4 +1,4 @@
-defmodule AppBackend.Devices do
+defmodule AppBackend.Devices.Devices do
   @moduledoc """
   The Devices context for managing device data and filtering.
   """

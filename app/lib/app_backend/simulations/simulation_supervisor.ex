@@ -1,4 +1,4 @@
-defmodule AppBackend.SimulationSupervisor do
+defmodule AppBackend.Simulations.SimulationSupervisor do
   use DynamicSupervisor
   require Logger
 
@@ -8,7 +8,7 @@ defmodule AppBackend.SimulationSupervisor do
 
   def start_simulation(simulation_id) do
     Logger.info("[SimulationSupervisor] Starting simulation #{simulation_id}")
-    spec = {AppBackend.SimulationState, simulation_id}
+    spec = {AppBackend.Simulations.SimulationState, simulation_id}
     DynamicSupervisor.start_child(__MODULE__, spec)
   end
 
@@ -17,7 +17,7 @@ defmodule AppBackend.SimulationSupervisor do
     # Normalize simulation_id to integer for Registry lookup
     sim_id = if is_binary(simulation_id), do: String.to_integer(simulation_id), else: simulation_id
 
-    case Registry.lookup(AppBackend.SimulationRegistry, sim_id) do
+    case Registry.lookup(AppBackend.Simulations.SimulationRegistry, sim_id) do
       [{pid, _}] -> DynamicSupervisor.terminate_child(__MODULE__, pid)
       [] -> :ok
     end
