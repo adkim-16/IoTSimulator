@@ -13,9 +13,7 @@ defmodule IotSimulator.MQTT.Publisher do
     GenServer.start_link(__MODULE__, nil, name: __MODULE__)
   end
 
-  @doc """
-  Initializes the MQTT connection to the broker
-  """
+  # Initializes the MQTT connection to the broker
   @impl true
   def init(_) do
     client_id = "iot_simulator_publisher_#{simulation_id()}"
@@ -39,23 +37,17 @@ defmodule IotSimulator.MQTT.Publisher do
     Tortoise.publish(client_id, topic, payload, qos: 0)
   end
 
-  @doc """
-  Retrieves the simulation ID from environment variables
-  """
+  # Retrieves the simulation ID from environment variables
   defp simulation_id do
     System.get_env("SIMULATION_ID")
   end
 
-  @doc """
-  Retrieves the MQTT broker host name
-  """
+  # Retrieves the MQTT broker host name
   defp mqtt_host do
     System.get_env("MQTT_HOST") || "mqtt-broker"
   end
 
-  @doc """
-  Retrieves the MQTT broker port
-  """
+  # Retrieves the MQTT broker port
   defp mqtt_port do
     System.get_env("MQTT_PORT")
     |> case do

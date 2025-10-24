@@ -17,7 +17,9 @@ defmodule AppBackend.MQTT.SubscriberHandler do
   # Handles the incoming simulation configuration
   @impl true
   def handle_message(["iot", "status", "config", simulation_id], payload, state) do
-    Logger.info("[MQTT Subscriber] Received status message from simulation_#{simulation_id}: #{payload}")
+    Logger.info(
+      "[MQTT Subscriber] Received status message from simulation_#{simulation_id}: #{payload}"
+    )
 
     case Jason.decode(payload) do
       {:ok, %{"current_count" => count, "status" => "updated"}} ->
@@ -69,13 +71,16 @@ defmodule AppBackend.MQTT.SubscriberHandler do
     # Attach simulation_id to the entry for filtering
     entry = Map.put(entry, "simulation_id", simulation_id)
 
-    Logger.info("[MQTT Subscriber] Broadcasting device status in simulation_#{simulation_id}: #{inspect(entry)}")
+    Logger.info(
+      "[MQTT Subscriber] Broadcasting device status in simulation_#{simulation_id}: #{inspect(entry)}"
+    )
 
     Phoenix.PubSub.broadcast(
       AppBackend.PubSub,
       "device_updates:#{simulation_id}",
       {:device_status_append, entry}
     )
+
     Phoenix.PubSub.broadcast(
       AppBackend.PubSub,
       "device_updates:#{simulation_id}",

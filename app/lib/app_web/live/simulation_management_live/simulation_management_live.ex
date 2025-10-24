@@ -8,6 +8,14 @@ defmodule AppWeb.SimulationManagementLive do
   alias AppBackend.Simulations
   alias AppBackend.Simulations.SimulationManager
   alias AppWeb.SimulationManagementLive.{State, SimulationOperations, SimulationLifecycle}
+
+  alias AppWeb.SimulationManagementLive.{
+    Header,
+    MessageBanner,
+    SimulationList,
+    AddSimulationModal
+  }
+
   require Logger
 
   @impl true
@@ -45,6 +53,7 @@ defmodule AppWeb.SimulationManagementLive do
     case Simulations.get_simulation(simulation_id) do
       nil ->
         {:noreply, assign(socket, message: "Simulation not found")}
+
       simulation ->
         socket = assign(socket, starting_simulation_id: simulation.id)
         send(self(), {:start_simulation, simulation})
@@ -57,6 +66,7 @@ defmodule AppWeb.SimulationManagementLive do
     case Simulations.get_simulation(simulation_id) do
       nil ->
         {:noreply, assign(socket, message: "Simulation not found")}
+
       simulation ->
         socket = assign(socket, stopping_simulation_id: simulation.id)
         send(self(), {:stop_simulation, simulation})
@@ -119,18 +129,20 @@ defmodule AppWeb.SimulationManagementLive do
   def render(assigns) do
     ~H"""
     <div class="min-h-screen text-gray-100 p-6">
-      <AppWeb.SimulationManagementLive.Header.render />
+      <Header.render />
 
-      <AppWeb.SimulationManagementLive.MessageBanner.render message={@message} />
+      <MessageBanner.render
+        message={@message}
+      />
 
-      <AppWeb.SimulationManagementLive.SimulationList.render
+      <SimulationList.render
         simulations={@simulations}
         starting_simulation_id={@starting_simulation_id}
         stopping_simulation_id={@stopping_simulation_id}
         simulation_running_fn={&simulation_running?/1}
       />
 
-      <AppWeb.SimulationManagementLive.AddSimulationModal.render
+      <AddSimulationModal.render
         show_add_modal={@show_add_modal}
         device_models={@device_models}
       />

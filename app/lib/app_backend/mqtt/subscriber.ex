@@ -7,7 +7,7 @@ defmodule AppBackend.MQTT.Subscriber do
   require Logger
 
   alias AppBackend.Simulations
-  alias AppBackend.MQTT.TopicManager
+  alias AppBackend.MQTT.{TopicManager, SubscriberHandler}
 
   @client_id "app_backend_subscriber"
 
@@ -24,14 +24,15 @@ defmodule AppBackend.MQTT.Subscriber do
   @impl true
   def init(_) do
     # Dynamically build subscriptions based on current simulations in the database
-    subs = Simulations.list_simulations()
-    |> Enum.flat_map(&build_subscriptions_for/1)
+    subs =
+      Simulations.list_simulations()
+      |> Enum.flat_map(&build_subscriptions_for/1)
 
     {:ok, _pid} =
       Tortoise.Connection.start_link(
         client_id: @client_id,
         server: {Tortoise.Transport.Tcp, host: mqtt_host(), port: mqtt_port()},
-        handler: {AppBackend.MQTT.SubscriberHandler, []},
+        handler: {SubscriberHandler, []},
         subscriptions: subs
       )
 

@@ -24,8 +24,10 @@ defmodule AppBackend.Simulations.SimulationManager do
     case SimulationSupervisor.start_simulation(simulation_id) do
       {:ok, _pid} ->
         Logger.info("Started SimulationState GenServer for #{simulation_id}")
+
       {:error, {:already_started, _pid}} ->
         Logger.info("SimulationState GenServer already running for #{simulation_id}")
+
       error ->
         Logger.error("Failed to start SimulationState GenServer: #{inspect(error)}")
     end
@@ -52,11 +54,13 @@ defmodule AppBackend.Simulations.SimulationManager do
 
     if status == 0 do
       Logger.info("Started container #{name}: #{output}")
+
       Phoenix.PubSub.broadcast(
         AppBackend.PubSub,
         "simulations",
         {:simulation_status_changed, simulation_id, :started}
       )
+
       {:ok, name}
     else
       Logger.error("Failed to start container #{name}: #{output}")
@@ -77,11 +81,13 @@ defmodule AppBackend.Simulations.SimulationManager do
 
     if status == 0 do
       Logger.info("Stopped and removed container #{name}")
+
       Phoenix.PubSub.broadcast(
         AppBackend.PubSub,
         "simulations",
         {:simulation_status_changed, simulation_id, :stopped}
       )
+
       :ok
     else
       Logger.warning("Failed to stop/remove container #{name}: #{output}")

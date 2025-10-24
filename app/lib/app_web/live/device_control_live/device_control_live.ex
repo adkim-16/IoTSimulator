@@ -6,7 +6,15 @@ defmodule AppWeb.DeviceControlLive do
 
   use AppWeb, :live_view
   alias AppWeb.DeviceControlLive.{Filters, Pagination, DeviceOperations, State}
-  alias AppWeb.DeviceControlLive.{Toolbar, FilterModal, DeviceTable, PaginationControls, AddDevicesModal}
+
+  alias AppWeb.DeviceControlLive.{
+    Toolbar,
+    FilterModal,
+    DeviceTable,
+    PaginationControls,
+    AddDevicesModal
+  }
+
   require Logger
 
   @page_size 20
@@ -21,7 +29,8 @@ defmodule AppWeb.DeviceControlLive do
     initial_state = State.load_initial_state(simulation_id)
     device_models = State.load_device_models(simulation_id)
 
-    socket = State.initialize_socket(socket, simulation_id, initial_state, device_models, @page_size)
+    socket =
+      State.initialize_socket(socket, simulation_id, initial_state, device_models, @page_size)
 
     {:ok, socket}
   end
@@ -40,12 +49,13 @@ defmodule AppWeb.DeviceControlLive do
   @impl true
   def handle_info({:device_count_updated, sim_id, count}, socket) do
     if to_string(sim_id) == to_string(socket.assigns.simulation_id) do
-      {:noreply, assign(socket,
-        device_count: count,
-        new_device_count: count,
-        loading: false,
-        message: "Device count updated to #{count}"
-      )}
+      {:noreply,
+       assign(socket,
+         device_count: count,
+         new_device_count: count,
+         loading: false,
+         message: "Device count updated to #{count}"
+       )}
     else
       {:noreply, socket}
     end

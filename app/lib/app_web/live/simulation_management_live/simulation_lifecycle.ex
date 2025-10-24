@@ -5,6 +5,7 @@ defmodule AppWeb.SimulationManagementLive.SimulationLifecycle do
 
   alias AppBackend.Simulations
   alias AppBackend.Simulations.{Simulation, SimulationManager}
+  alias AppBackend.MQTT.{Publisher, TopicManager}
   require Logger
 
   def start_simulation(socket, simulation) do
@@ -60,11 +61,11 @@ defmodule AppWeb.SimulationManagementLive.SimulationLifecycle do
     device_count = Simulation.device_count(simulation)
 
     Tortoise.Connection.subscribe("app_backend_subscriber", [
-      {AppBackend.MQTT.TopicManager.simulation_data_topic(simulation.id), 0},
-      {AppBackend.MQTT.TopicManager.simulation_config_status_topic(simulation.id), 1}
+      {TopicManager.simulation_data_topic(simulation.id), 0},
+      {TopicManager.simulation_config_status_topic(simulation.id), 1}
     ])
 
-    case AppBackend.MQTT.Publisher.set_device_count(simulation.id, device_count) do
+    case Publisher.set_device_count(simulation.id, device_count) do
       :ok ->
         Phoenix.Component.assign(socket,
           message: "Simulation started and device count sent",

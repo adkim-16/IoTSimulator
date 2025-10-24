@@ -48,12 +48,14 @@ defmodule AppWeb.DeviceControlLive.Filters do
 
   def update_search(socket, search_term) do
     all_devices = Map.values(socket.assigns.original_device_value_map)
-    filtered_devices = apply_filters(
-      all_devices,
-      search_term,
-      socket.assigns.search_type,
-      socket.assigns.status_filter
-    )
+
+    filtered_devices =
+      apply_filters(
+        all_devices,
+        search_term,
+        socket.assigns.search_type,
+        socket.assigns.status_filter
+      )
 
     paginated_list = Pagination.paginate_list(filtered_devices, 1, socket.assigns.page_size)
     total_pages = max(1, ceil(length(filtered_devices) / socket.assigns.page_size))
@@ -76,6 +78,7 @@ defmodule AppWeb.DeviceControlLive.Filters do
   end
 
   defp filter_by_search(devices, "", _search_type), do: devices
+
   defp filter_by_search(devices, search_term, search_type) do
     search_lower = String.downcase(search_term)
 
@@ -89,6 +92,7 @@ defmodule AppWeb.DeviceControlLive.Filters do
 
       Enum.any?(searchable_fields, fn field ->
         field_lower = String.downcase(field)
+
         case search_type do
           "contains" -> String.contains?(field_lower, search_lower)
           "starts_with" -> String.starts_with?(field_lower, search_lower)
@@ -100,11 +104,13 @@ defmodule AppWeb.DeviceControlLive.Filters do
   end
 
   defp filter_by_status(devices, "all"), do: devices
+
   defp filter_by_status(devices, "online") do
     Enum.filter(devices, fn device ->
       String.contains?(device["status"] || "", "Online")
     end)
   end
+
   defp filter_by_status(devices, "offline") do
     Enum.filter(devices, fn device ->
       String.contains?(device["status"] || "", "Offline")

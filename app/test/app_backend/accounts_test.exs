@@ -13,13 +13,15 @@ defmodule AppBackend.AccountsTest do
     end
 
     test "returns error with invalid username" do
-      assert {:error, :invalid_credentials} = Accounts.authenticate_user("nonexistent", "password123")
+      assert {:error, :invalid_credentials} =
+               Accounts.authenticate_user("nonexistent", "password123")
     end
 
     test "returns error with invalid password" do
       user = insert_user(%{username: "testuser", password: "password123"})
 
-      assert {:error, :invalid_credentials} = Accounts.authenticate_user("testuser", "wrongpassword")
+      assert {:error, :invalid_credentials} =
+               Accounts.authenticate_user("testuser", "wrongpassword")
     end
 
     test "returns error with empty password" do
@@ -71,8 +73,6 @@ defmodule AppBackend.AccountsTest do
     test "returns nil when username does not exist" do
       assert Accounts.get_user_by_username("nonexistent") == nil
     end
-
-
   end
 
   describe "User changeset/2" do

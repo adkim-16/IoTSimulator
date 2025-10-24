@@ -9,7 +9,15 @@ defmodule AppWeb.DeviceControlLive.State do
   require Logger
 
   @device_table_headers [
-    "DEVICE_ID", "LOCATION", "STATUS", "BATTERY", "FREQUENCY", "TYPE", "VALUE", "LAST UPDATED", "SELECT"
+    "DEVICE_ID",
+    "LOCATION",
+    "STATUS",
+    "BATTERY",
+    "FREQUENCY",
+    "TYPE",
+    "VALUE",
+    "LAST UPDATED",
+    "SELECT"
   ]
 
   def load_initial_state(simulation_id) do
@@ -17,6 +25,7 @@ defmodule AppWeb.DeviceControlLive.State do
       {:error, :not_found} ->
         Logger.warning("No SimulationState GenServer found for #{simulation_id}")
         %{device_count: 0, device_status: %{}, device_value_map: %{}, device_value_list: []}
+
       state when is_map(state) ->
         Logger.info("[DeviceControlLive] Loaded state with #{state.device_count} devices")
         state
@@ -25,7 +34,9 @@ defmodule AppWeb.DeviceControlLive.State do
 
   def load_device_models(simulation_id) do
     case Simulations.get_simulation(simulation_id) do
-      nil -> []
+      nil ->
+        []
+
       simulation ->
         simulation.model_quantities
         |> Map.keys()
@@ -68,9 +79,10 @@ defmodule AppWeb.DeviceControlLive.State do
   def update_single_device(socket, device_id, updated_device) do
     updated_map = Map.put(socket.assigns.device_value_map, device_id, updated_device)
 
-    updated_list = Enum.map(socket.assigns.device_value_list, fn device ->
-      if device["id"] == device_id, do: updated_device, else: device
-    end)
+    updated_list =
+      Enum.map(socket.assigns.device_value_list, fn device ->
+        if device["id"] == device_id, do: updated_device, else: device
+      end)
 
     Phoenix.Component.assign(socket,
       device_value_map: updated_map,
@@ -79,18 +91,20 @@ defmodule AppWeb.DeviceControlLive.State do
   end
 
   def handle_full_state_update(socket, new_state) do
-    filtered_devices = Filters.apply_filters(
-      new_state.device_value_list,
-      socket.assigns.search_term,
-      socket.assigns.search_type,
-      socket.assigns.status_filter
-    )
+    filtered_devices =
+      Filters.apply_filters(
+        new_state.device_value_list,
+        socket.assigns.search_term,
+        socket.assigns.search_type,
+        socket.assigns.status_filter
+      )
 
     total_devices = length(filtered_devices)
     total_pages = max(1, ceil(total_devices / socket.assigns.page_size))
     current_page = min(socket.assigns.current_page, total_pages)
 
-    paginated_list = Pagination.paginate_list(filtered_devices, current_page, socket.assigns.page_size)
+    paginated_list =
+      Pagination.paginate_list(filtered_devices, current_page, socket.assigns.page_size)
 
     Phoenix.Component.assign(socket,
       device_value_map: new_state.device_value_map,
@@ -107,11 +121,19 @@ defmodule AppWeb.DeviceControlLive.State do
   defp build_device_model(model_key) do
     case model_key do
       "hvac_fan_001" ->
-        %{id: "hvac_fan_001", name: "HVAC Fan Controller",
-          description: "Temperature control, fan speed control, humidity sensing"}
+        %{
+          id: "hvac_fan_001",
+          name: "HVAC Fan Controller",
+          description: "Temperature control, fan speed control, humidity sensing"
+        }
+
       "air_sensor_001" ->
-        %{id: "air_sensor_001", name: "Air Quality Sensor",
-          description: "CO2 measurement, PM2.5 measurement, temperature measurement"}
+        %{
+          id: "air_sensor_001",
+          name: "Air Quality Sensor",
+          description: "CO2 measurement, PM2.5 measurement, temperature measurement"
+        }
+
       _ ->
         %{id: model_key, name: model_key, description: "Device model"}
     end

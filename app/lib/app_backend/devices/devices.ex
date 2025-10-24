@@ -50,25 +50,29 @@ defmodule AppBackend.Devices.Devices do
   def get_device_statistics(devices, _simulation_id) do
     total = length(devices)
 
-    online = Enum.count(devices, fn device ->
-      status = Map.get(device, "status", "")
-      String.contains?(status, "🟢") or String.contains?(status, "Online")
-    end)
+    online =
+      Enum.count(devices, fn device ->
+        status = Map.get(device, "status", "")
+        String.contains?(status, "🟢") or String.contains?(status, "Online")
+      end)
 
-    offline = Enum.count(devices, fn device ->
-      status = Map.get(device, "status", "")
-      String.contains?(status, "🔴") or String.contains?(status, "Offline")
-    end)
+    offline =
+      Enum.count(devices, fn device ->
+        status = Map.get(device, "status", "")
+        String.contains?(status, "🔴") or String.contains?(status, "Offline")
+      end)
 
-    warning = Enum.count(devices, fn device ->
-      status = Map.get(device, "status", "")
-      String.contains?(status, "🟡") or String.contains?(status, "Warning")
-    end)
+    warning =
+      Enum.count(devices, fn device ->
+        status = Map.get(device, "status", "")
+        String.contains?(status, "🟡") or String.contains?(status, "Warning")
+      end)
 
-    by_type = devices
-    |> Enum.group_by(&Map.get(&1, "type", "unknown"))
-    |> Enum.map(fn {type, devices_of_type} -> {type, length(devices_of_type)} end)
-    |> Enum.into(%{})
+    by_type =
+      devices
+      |> Enum.group_by(&Map.get(&1, "type", "unknown"))
+      |> Enum.map(fn {type, devices_of_type} -> {type, length(devices_of_type)} end)
+      |> Enum.into(%{})
 
     %{
       total: total,
@@ -123,6 +127,7 @@ defmodule AppBackend.Devices.Devices do
 
         :status ->
           status = Map.get(device, "status", "")
+
           case value do
             "online" -> String.contains?(status, "🟢") or String.contains?(status, "Online")
             "offline" -> String.contains?(status, "🔴") or String.contains?(status, "Offline")
@@ -136,17 +141,20 @@ defmodule AppBackend.Devices.Devices do
           max_value = Map.get(value, :max, 100)
           device_value >= min_value and device_value <= max_value
 
-        _ -> true
+        _ ->
+          true
       end
     end)
   end
 
   defp parse_device_value(value) when is_number(value), do: value
+
   defp parse_device_value(value) when is_binary(value) do
     case Float.parse(value) do
       {float_value, _} -> float_value
       :error -> 0
     end
   end
+
   defp parse_device_value(_), do: 0
 end

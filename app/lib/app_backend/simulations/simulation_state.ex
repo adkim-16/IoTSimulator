@@ -26,6 +26,7 @@ defmodule AppBackend.Simulations.SimulationState do
       :exit, {:noproc, _} ->
         Logger.warning("[SimulationState] GenServer not found for simulation #{sim_id}")
         {:error, :not_found}
+
       :exit, {:timeout, _} ->
         {:error, :timeout}
     end
@@ -53,6 +54,7 @@ defmodule AppBackend.Simulations.SimulationState do
 
   def simulation_exists?(simulation_id) do
     sim_id = normalize_simulation_id(simulation_id)
+
     case Registry.lookup(SimulationRegistry, sim_id) do
       [{_pid, _}] -> true
       [] -> false
@@ -71,13 +73,15 @@ defmodule AppBackend.Simulations.SimulationState do
     # Load initial state from DB
     simulation = Simulations.get_simulation(simulation_id)
 
-    device_count = case simulation do
-      nil -> 0
-      sim -> Simulation.device_count(sim)
-    end
+    device_count =
+      case simulation do
+        nil -> 0
+        sim -> Simulation.device_count(sim)
+      end
 
     # Initialize devices with placeholder data
-    device_value_list = 1..device_count
+    device_value_list =
+      1..device_count
       |> Enum.map(fn n ->
         %{
           "id" => to_string(n),
@@ -92,7 +96,8 @@ defmodule AppBackend.Simulations.SimulationState do
         }
       end)
 
-    device_value_map = device_value_list
+    device_value_map =
+      device_value_list
       |> Enum.map(&{&1["id"], &1})
       |> Enum.into(%{})
 
@@ -120,22 +125,24 @@ defmodule AppBackend.Simulations.SimulationState do
   def handle_cast({:update_device, device_id, device_data}, state) do
     device_id_str = to_string(device_id)
 
-    updated_device = Map.merge(
-      Map.get(state.device_value_map, device_id_str, %{"id" => device_id_str}),
-      device_data
-      |> Enum.map(fn {k, v} -> {to_string(k), v} end)
-      |> Enum.into(%{})
-      |> Map.put("id", device_id_str)
-      |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
-    )
+    updated_device =
+      Map.merge(
+        Map.get(state.device_value_map, device_id_str, %{"id" => device_id_str}),
+        device_data
+        |> Enum.map(fn {k, v} -> {to_string(k), v} end)
+        |> Enum.into(%{})
+        |> Map.put("id", device_id_str)
+        |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
+      )
 
     updated_map = Map.put(state.device_value_map, device_id_str, updated_device)
     updated_list = Map.values(updated_map) |> Enum.sort_by(&safe_string_to_integer(&1["id"]))
 
-    new_state = %{state |
-      device_value_map: updated_map,
-      device_value_list: updated_list,
-      last_updated: DateTime.utc_now()
+    new_state = %{
+      state
+      | device_value_map: updated_map,
+        device_value_list: updated_list,
+        last_updated: DateTime.utc_now()
     }
 
     # Broadcast state change to all connected LiveViews
@@ -150,24 +157,27 @@ defmodule AppBackend.Simulations.SimulationState do
 
   @impl true
   def handle_cast({:add_devices, devices}, state) do
-    new_devices = Enum.map(devices, fn device ->
-      device
-      |> Map.put("id", to_string(device["id"]))
-      |> Map.put("selected", false)
-      |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
-    end)
+    new_devices =
+      Enum.map(devices, fn device ->
+        device
+        |> Map.put("id", to_string(device["id"]))
+        |> Map.put("selected", false)
+        |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
+      end)
 
-    updated_map = Enum.reduce(new_devices, state.device_value_map, fn device, acc ->
-      Map.put(acc, device["id"], device)
-    end)
+    updated_map =
+      Enum.reduce(new_devices, state.device_value_map, fn device, acc ->
+        Map.put(acc, device["id"], device)
+      end)
 
     updated_list = Map.values(updated_map) |> Enum.sort_by(&safe_string_to_integer(&1["id"]))
 
-    new_state = %{state |
-      device_value_map: updated_map,
-      device_value_list: updated_list,
-      device_count: map_size(updated_map),
-      last_updated: DateTime.utc_now()
+    new_state = %{
+      state
+      | device_value_map: updated_map,
+        device_value_list: updated_list,
+        device_count: map_size(updated_map),
+        last_updated: DateTime.utc_now()
     }
 
     Phoenix.PubSub.broadcast(
@@ -185,11 +195,12 @@ defmodule AppBackend.Simulations.SimulationState do
     updated_map = Map.delete(state.device_value_map, device_id_str)
     updated_list = Map.values(updated_map) |> Enum.sort_by(&safe_string_to_integer(&1["id"]))
 
-    new_state = %{state |
-      device_value_map: updated_map,
-      device_value_list: updated_list,
-      device_count: map_size(updated_map),
-      last_updated: DateTime.utc_now()
+    new_state = %{
+      state
+      | device_value_map: updated_map,
+        device_value_list: updated_list,
+        device_count: map_size(updated_map),
+        last_updated: DateTime.utc_now()
     }
 
     Phoenix.PubSub.broadcast(
@@ -204,7 +215,8 @@ defmodule AppBackend.Simulations.SimulationState do
   @impl true
   def handle_cast({:update_device_count, count}, state) do
     # When device count changes, recreate the device list
-    device_value_list = 1..count
+    device_value_list =
+      1..count
       |> Enum.map(fn n ->
         device_id = to_string(n)
         # Keep existing device data if it exists
@@ -221,15 +233,17 @@ defmodule AppBackend.Simulations.SimulationState do
         })
       end)
 
-    device_value_map = device_value_list
+    device_value_map =
+      device_value_list
       |> Enum.map(&{&1["id"], &1})
       |> Enum.into(%{})
 
-    new_state = %{state |
-      device_count: count,
-      device_value_map: device_value_map,
-      device_value_list: device_value_list,
-      last_updated: DateTime.utc_now()
+    new_state = %{
+      state
+      | device_count: count,
+        device_value_map: device_value_map,
+        device_value_list: device_value_list,
+        last_updated: DateTime.utc_now()
     }
 
     Phoenix.PubSub.broadcast(
@@ -248,29 +262,36 @@ defmodule AppBackend.Simulations.SimulationState do
 
     Logger.debug("[SimulationState] Received device update for device #{device_id}")
 
-    updated_device = Map.merge(
-      Map.get(state.device_value_map, device_id, %{"id" => device_id}),
-      entry
-      |> Enum.map(fn {k, v} -> {to_string(k), v} end)
-      |> Enum.into(%{})
-      |> Map.put("id", device_id)  # Ensure ID is always a string
-      |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
-      |> Map.put("selected", Map.get(state.device_value_map, device_id, %{}) |> Map.get("selected", false))
-    )
+    updated_device =
+      Map.merge(
+        Map.get(state.device_value_map, device_id, %{"id" => device_id}),
+        entry
+        |> Enum.map(fn {k, v} -> {to_string(k), v} end)
+        |> Enum.into(%{})
+        # Ensure ID is always a string
+        |> Map.put("id", device_id)
+        |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
+        |> Map.put(
+          "selected",
+          Map.get(state.device_value_map, device_id, %{}) |> Map.get("selected", false)
+        )
+      )
 
     updated_map = Map.put(state.device_value_map, device_id, updated_device)
     updated_list = Map.values(updated_map) |> Enum.sort_by(&safe_string_to_integer(&1["id"]))
 
-    new_state = %{state |
-      device_value_map: updated_map,
-      device_value_list: updated_list,
-      last_updated: DateTime.utc_now()
+    new_state = %{
+      state
+      | device_value_map: updated_map,
+        device_value_list: updated_list,
+        last_updated: DateTime.utc_now()
     }
 
     Phoenix.PubSub.broadcast(
       AppBackend.PubSub,
       "simulation_state:#{state.simulation_id}",
-      {:device_updated, device_id, updated_device} # Just broadcast the updated device
+      # Just broadcast the updated device
+      {:device_updated, device_id, updated_device}
     )
 
     {:noreply, new_state}

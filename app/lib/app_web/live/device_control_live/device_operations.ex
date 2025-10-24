@@ -5,6 +5,7 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
 
   alias AppBackend.Simulations
   alias AppBackend.Simulations.{Simulation, SimulationState}
+  alias AppBackend.MQTT.Publisher
   alias AppWeb.DeviceControlLive.Pagination
   require Logger
 
@@ -35,7 +36,12 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
 
         _simulation ->
           new_total_count = max(0, socket.assigns.device_count - length(selected_devices))
-          AppBackend.MQTT.Publisher.set_device_count(socket.assigns.simulation_id, new_total_count)
+
+          AppBackend.MQTT.Publisher.set_device_count(
+            socket.assigns.simulation_id,
+            new_total_count
+          )
+
           SimulationState.update_device_count(socket.assigns.simulation_id, new_total_count)
 
           Phoenix.Component.assign(socket,
@@ -54,30 +60,36 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
   def toggle_device_selection(socket, device_id) do
     updated_device_value_map =
       case Map.get(socket.assigns.device_value_map, device_id) do
-        nil -> socket.assigns.device_value_map
+        nil ->
+          socket.assigns.device_value_map
+
         device ->
           updated_device = Map.put(device, "selected", !Map.get(device, "selected", false))
+
           SimulationState.update_device(
             socket.assigns.simulation_id,
             device_id,
             %{"selected" => updated_device["selected"]}
           )
+
           Map.put(socket.assigns.device_value_map, device_id, updated_device)
       end
 
-    updated_all_devices = Enum.map(socket.assigns.all_devices, fn device ->
-      if device["id"] == device_id do
-        Map.get(updated_device_value_map, device_id, device)
-      else
-        device
-      end
-    end)
+    updated_all_devices =
+      Enum.map(socket.assigns.all_devices, fn device ->
+        if device["id"] == device_id do
+          Map.get(updated_device_value_map, device_id, device)
+        else
+          device
+        end
+      end)
 
-    paginated_list = Pagination.paginate_list(
-      updated_all_devices,
-      socket.assigns.current_page,
-      socket.assigns.page_size
-    )
+    paginated_list =
+      Pagination.paginate_list(
+        updated_all_devices,
+        socket.assigns.current_page,
+        socket.assigns.page_size
+      )
 
     Phoenix.Component.assign(socket,
       device_value_map: updated_device_value_map,
@@ -90,6 +102,7 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
     device_models
     |> Enum.map(fn model ->
       quantity_str = params["add_#{model.id}"] || "0"
+
       case Integer.parse(quantity_str) do
         {quantity, ""} when quantity > 0 -> {model.id, quantity}
         _ -> nil
@@ -109,15 +122,19 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
 
       simulation ->
         new_model_quantities =
-          Enum.reduce(add_quantities, simulation.model_quantities, fn {model_id, add_count}, acc ->
+          Enum.reduce(add_quantities, simulation.model_quantities, fn {model_id, add_count},
+                                                                      acc ->
             Map.put(acc, model_id, Map.get(acc, model_id, 0) + add_count)
           end)
 
-        case Simulations.update_simulation(simulation.id, %{model_quantities: new_model_quantities}) do
+        case Simulations.update_simulation(simulation.id, %{
+               model_quantities: new_model_quantities
+             }) do
           {:ok, updated_simulation} ->
             new_total_count = Simulation.device_count(updated_simulation)
-            AppBackend.MQTT.Publisher.set_device_count(socket.assigns.simulation_id, new_total_count)
+            Publisher.set_device_count(socket.assigns.simulation_id, new_total_count)
             SimulationState.update_device_count(socket.assigns.simulation_id, new_total_count)
+
             Phoenix.PubSub.broadcast(
               AppBackend.PubSub,
               "simulations",

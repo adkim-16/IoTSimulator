@@ -11,9 +11,10 @@ defmodule IotSimulator.Application do
 
   use Application
 
-  @doc """
-    Starts the application and its supervision tree
-  """
+  alias IotSimulator.{DeviceManager, DeviceRegistry}
+  alias IotSimulator.MQTT.ClientSupervisor
+
+  # Starts the application and its supervision tree
   @impl true
   def start(_type, _args) do
     case Dotenvy.source("./.env") do
@@ -28,19 +29,16 @@ defmodule IotSimulator.Application do
     num_devices = get_num_devices()
 
     children = [
-      {Registry, keys: :unique, name: IotSimulator.DeviceRegistry},
-      IotSimulator.DeviceManager,
-      IotSimulator.MQTT.ClientSupervisor
+      {Registry, keys: :unique, name: DeviceRegistry},
+      DeviceManager,
+      ClientSupervisor
     ]
 
-    opts = [strategy: :one_for_one, name: IotSimulator.Supervisor]
+    opts = [strategy: :one_for_one, name: AppBackend.Supervisor]
     Supervisor.start_link(children, opts)
   end
 
-  @doc """
-    Retrieves the number of devices to simulate
-    Now controlled via MQTT, so start with 0
-  """
+  # Retrieves the default number of devices to simulate
   defp get_num_devices do
     # Start with 0 devices, let MQTT control the count
     0

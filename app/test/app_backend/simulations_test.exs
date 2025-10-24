@@ -93,10 +93,11 @@ defmodule AppBackend.SimulationsTest do
     end
 
     test "updates model_quantities" do
-      simulation = insert_simulation(%{
-        name: "Test",
-        model_quantities: %{"model1" => 5}
-      })
+      simulation =
+        insert_simulation(%{
+          name: "Test",
+          model_quantities: %{"model1" => 5}
+        })
 
       attrs = %{model_quantities: %{"model1" => 10, "model2" => 3}}
 

@@ -75,7 +75,10 @@ defmodule AppWeb.RouterTest do
       assert html_response(conn, 200)
     end
 
-    test "GET /simulations/:sim/devices is accessible when authenticated", %{conn: conn, user: user} do
+    test "GET /simulations/:sim/devices is accessible when authenticated", %{
+      conn: conn,
+      user: user
+    } do
       conn =
         conn
         |> init_test_session(%{})

@@ -33,6 +33,7 @@ defmodule AppWeb.SimulationManagementLive.SimulationOperations do
         case Simulations.delete_simulation(simulation_id) do
           {:ok, _simulation} ->
             simulations = Simulations.list_simulations()
+
             Phoenix.Component.assign(socket,
               simulations: simulations,
               message: "Simulation deleted!"
@@ -48,6 +49,7 @@ defmodule AppWeb.SimulationManagementLive.SimulationOperations do
     device_models
     |> Enum.map(fn model ->
       quantity_str = params["model_#{model.id}"] || "0"
+
       case Integer.parse(quantity_str) do
         {quantity, ""} when quantity >= 0 -> {model.id, quantity}
         _ -> {model.id, 0}
@@ -60,11 +62,12 @@ defmodule AppWeb.SimulationManagementLive.SimulationOperations do
 
   defp perform_create(socket, name, model_quantities) do
     case Simulations.create_simulation(%{
-      name: name,
-      model_quantities: model_quantities
-    }) do
+           name: name,
+           model_quantities: model_quantities
+         }) do
       {:ok, _simulation} ->
         simulations = Simulations.list_simulations()
+
         Phoenix.Component.assign(socket,
           simulations: simulations,
           new_simulation: %{name: "", device_count: 0},

@@ -7,6 +7,8 @@ defmodule IotSimulator.DeviceManager do
   use GenServer
   require Logger
 
+  alias IotSimulator.Device
+
   @doc """
   Starts the DeviceManager GenServer
   """
@@ -14,9 +16,7 @@ defmodule IotSimulator.DeviceManager do
     GenServer.start_link(__MODULE__, %{}, name: __MODULE__)
   end
 
-  @doc """
-  Initializes the DeviceManager state
-  """
+  # Initializes the DeviceManager state
   @impl true
   def init(_) do
     # Start with 0 devices, let MQTT control the count
@@ -49,9 +49,7 @@ defmodule IotSimulator.DeviceManager do
     GenServer.call(__MODULE__, :device_status)
   end
 
-  @doc """
-  Handles setting device count, starting/stopping devices as needed
-  """
+  # Handles setting device count, starting/stopping devices as needed
   @impl true
   def handle_call({:set_device_count, count}, _from, state) do
     # Remove all existing devices
@@ -78,17 +76,13 @@ defmodule IotSimulator.DeviceManager do
     {:reply, :ok, new_state}
   end
 
-  @doc """
-  Handles retrieving current device count
-  """
+  # Handles retrieving current device count
   @impl true
   def handle_call(:device_count, _from, state) do
     {:reply, state.device_count, state}
   end
 
-  @doc """
-  Handles retrieving device status information
-  """
+  # Handles retrieving device status information
   @impl true
   def handle_call(:device_status, _from, state) do
     device_info =
@@ -105,12 +99,10 @@ defmodule IotSimulator.DeviceManager do
     {:reply, device_info, state}
   end
 
-  @doc """
-  Starts devices with IDs from start_id to end_id, preserving existing devices
-  """
+  # Starts devices with IDs from start_id to end_id, preserving existing devices
   defp start_devices(start_id, end_id, existing_devices \\ %{}) when start_id <= end_id do
     Enum.reduce(start_id..end_id, existing_devices, fn id, acc ->
-      case IotSimulator.Device.start_link(id) do
+      case Device.start_link(id) do
         {:ok, pid} ->
           device_info = %{
             last_seen: DateTime.utc_now(),
@@ -127,14 +119,10 @@ defmodule IotSimulator.DeviceManager do
     end)
   end
 
-  @doc """
-  Base case for starting devices when start_id > end_id
-  """
+  # Base case for starting devices when start_id > end_id
   defp start_devices(_, _, existing_devices), do: existing_devices
 
-  @doc """
-  Generates a random location for a device
-  """
+  # Generates a random location for a device
   defp generate_location do
     locations = [
       "Building A - Floor 1",

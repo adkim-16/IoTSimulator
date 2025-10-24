@@ -6,7 +6,9 @@ defmodule AppWeb.DeviceControlLive.Pagination do
   def next_page(socket) do
     if socket.assigns.current_page < socket.assigns.total_pages do
       new_page = socket.assigns.current_page + 1
-      paginated_list = paginate_list(socket.assigns.all_devices, new_page, socket.assigns.page_size)
+
+      paginated_list =
+        paginate_list(socket.assigns.all_devices, new_page, socket.assigns.page_size)
 
       Phoenix.Component.assign(socket, current_page: new_page, device_value_list: paginated_list)
     else
@@ -17,7 +19,9 @@ defmodule AppWeb.DeviceControlLive.Pagination do
   def prev_page(socket) do
     if socket.assigns.current_page > 1 do
       new_page = socket.assigns.current_page - 1
-      paginated_list = paginate_list(socket.assigns.all_devices, new_page, socket.assigns.page_size)
+
+      paginated_list =
+        paginate_list(socket.assigns.all_devices, new_page, socket.assigns.page_size)
 
       Phoenix.Component.assign(socket, current_page: new_page, device_value_list: paginated_list)
     else

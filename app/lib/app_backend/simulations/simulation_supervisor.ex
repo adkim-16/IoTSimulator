@@ -21,7 +21,8 @@ defmodule AppBackend.Simulations.SimulationSupervisor do
   def stop_simulation(simulation_id) do
     Logger.info("[SimulationSupervisor] Stopping simulation #{simulation_id}")
     # Normalize simulation_id to integer for Registry lookup
-    sim_id = if is_binary(simulation_id), do: String.to_integer(simulation_id), else: simulation_id
+    sim_id =
+      if is_binary(simulation_id), do: String.to_integer(simulation_id), else: simulation_id
 
     case Registry.lookup(SimulationRegistry, sim_id) do
       [{pid, _}] -> DynamicSupervisor.terminate_child(__MODULE__, pid)

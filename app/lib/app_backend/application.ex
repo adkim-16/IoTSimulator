@@ -7,20 +7,25 @@ defmodule AppBackend.Application do
 
   use Application
 
+  alias AppBackend.Repo
+  alias AppBackend.MQTT.ClientSupervisor
+  alias AppWeb.{Telemetry, Endpoint}
+  alias AppBackend.Simulations.{SimulationRegistry, SimulationSupervisor}
+
   @doc """
   Starts the application and its supervision tree
   """
   @impl true
   def start(_type, _args) do
     children = [
-      AppWeb.Telemetry,
-      AppBackend.Repo,
+      Telemetry,
+      Repo,
       {DNSCluster, query: Application.get_env(:app_backend, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: AppBackend.PubSub},
-      {Registry, keys: :unique, name: AppBackend.Simulations.SimulationRegistry},
-      AppBackend.Simulations.SimulationSupervisor,
-      AppBackend.MQTT.ClientSupervisor,
-      AppWeb.Endpoint
+      {Registry, keys: :unique, name: SimulationRegistry},
+      SimulationSupervisor,
+      ClientSupervisor,
+      Endpoint
     ]
 
     opts = [strategy: :one_for_one, name: AppBackend.Supervisor]
@@ -32,7 +37,7 @@ defmodule AppBackend.Application do
   """
   @impl true
   def config_change(changed, _new, removed) do
-    AppWeb.Endpoint.config_change(changed, removed)
+    Endpoint.config_change(changed, removed)
     :ok
   end
 end
