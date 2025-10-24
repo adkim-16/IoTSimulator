@@ -5,6 +5,7 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
 
   alias AppBackend.Simulations
   alias AppBackend.Simulations.{Simulation, SimulationState}
+  alias AppWeb.DeviceControlLive.Pagination
   require Logger
 
   def add_devices(socket, params) do

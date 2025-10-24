@@ -39,9 +39,7 @@ defmodule AppBackend.MQTT.Subscriber do
     {:ok, %{}}
   end
 
-  @doc """
-  Builds the subscription list for a given simulation
-  """
+  # Builds the subscription list for a given simulation
   defp build_subscriptions_for(sim) do
     [
       {TopicManager.simulation_data_topic(sim.id), 0},
@@ -49,16 +47,12 @@ defmodule AppBackend.MQTT.Subscriber do
     ]
   end
 
-  @doc """
-  Retrieves the MQTT broker host name
-  """
+  # Retrieves the MQTT broker host name
   defp mqtt_host do
     System.get_env("MQTT_HOST") || "mqtt-broker"
   end
 
-  @doc """
-  Retrieves the MQTT broker port
-  """
+  # Retrieves the MQTT broker port
   defp mqtt_port do
     String.to_integer(System.get_env("MQTT_PORT") || "1883")
   end

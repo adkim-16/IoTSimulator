@@ -7,7 +7,7 @@ defmodule AppWeb.SimulationManagementLive do
   use AppWeb, :live_view
   alias AppBackend.Simulations
   alias AppBackend.Simulations.SimulationManager
-  alias AppWeb.SimulationManagementLive.{State, SimulationOperations, SimulationLifecycle, Filters}
+  alias AppWeb.SimulationManagementLive.{State, SimulationOperations, SimulationLifecycle}
   require Logger
 
   @impl true
@@ -62,37 +62,6 @@ defmodule AppWeb.SimulationManagementLive do
         send(self(), {:stop_simulation, simulation})
         {:noreply, socket}
     end
-  end
-
-  # Filter events
-  @impl true
-  def handle_event("show_filters_modal", _params, socket) do
-    {:noreply, assign(socket, show_filters_modal: true)}
-  end
-
-  @impl true
-  def handle_event("close_filters_modal", _params, socket) do
-    {:noreply, assign(socket, show_filters_modal: false)}
-  end
-
-  @impl true
-  def handle_event("apply_simulation_filters", params, socket) do
-    {:noreply, Filters.apply_filters(socket, params)}
-  end
-
-  @impl true
-  def handle_event("search_change", %{"value" => search_term}, socket) do
-    {:noreply, Filters.update_search(socket, search_term)}
-  end
-
-  @impl true
-  def handle_event("sort_change", params, socket) do
-    {:noreply, Filters.update_sort(socket, params)}
-  end
-
-  @impl true
-  def handle_event("clear_simulation_filters", _params, socket) do
-    {:noreply, Filters.clear_filters(socket)}
   end
 
   # UI events

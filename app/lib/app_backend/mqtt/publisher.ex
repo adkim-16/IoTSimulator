@@ -67,16 +67,12 @@ defmodule AppBackend.MQTT.Publisher do
     publish(topic, payload)
   end
 
-  @doc """
-  Retrieves the MQTT broker host name from environment variables or defaults
-  """
+  # Retrieves the MQTT broker host name from environment variables or defaults
   defp mqtt_host do
     System.get_env("MQTT_HOST") || "mqtt-broker"
   end
 
-  @doc """
-  Retrieves the MQTT broker port from environment variables or defaults
-  """
+  # Retrieves the MQTT broker port from environment variables or defaults
   defp mqtt_port do
     String.to_integer(System.get_env("MQTT_PORT") || "1883")
   end

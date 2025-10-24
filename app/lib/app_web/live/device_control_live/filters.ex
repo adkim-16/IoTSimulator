@@ -3,6 +3,8 @@ defmodule AppWeb.DeviceControlLive.Filters do
   Handles filtering and searching logic for devices.
   """
 
+  alias AppWeb.DeviceControlLive.Pagination
+
   def clear_filters(socket) do
     all_devices = Map.values(socket.assigns.original_device_value_map)
     paginated_list = Pagination.paginate_list(all_devices, 1, socket.assigns.page_size)

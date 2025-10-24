@@ -17,8 +17,8 @@ defmodule AppBackend.Filtering do
       iex> apply_text_filter(query, :description, "hvac")
       # Returns query with ILIKE filter on description field
   """
-  def apply_text_filter(query, field, nil), do: query
-  def apply_text_filter(query, field, ""), do: query
+  def apply_text_filter(query, _field, nil), do: query
+  def apply_text_filter(query, _field, ""), do: query
 
   def apply_text_filter(query, field, search_term) when is_binary(search_term) do
     search_pattern = "%#{search_term}%"
@@ -52,7 +52,7 @@ defmodule AppBackend.Filtering do
       iex> apply_date_range_filter(query, :inserted_at, ~D[2024-01-01], ~D[2024-12-31])
       # Returns query with date range filter
   """
-  def apply_date_range_filter(query, field, nil, nil), do: query
+  def apply_date_range_filter(query, _field, nil, nil), do: query
   def apply_date_range_filter(query, field, start_date, nil) do
     where(query, [q], field(q, ^field) >= ^start_date)
   end

@@ -5,6 +5,7 @@ defmodule AppWeb.DeviceControlLive.State do
 
   alias AppBackend.Simulations
   alias AppBackend.Simulations.SimulationState
+  alias AppWeb.DeviceControlLive.{Filters, Pagination}
   require Logger
 
   @device_table_headers [

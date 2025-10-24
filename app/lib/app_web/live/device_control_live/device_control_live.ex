@@ -5,8 +5,6 @@ defmodule AppWeb.DeviceControlLive do
   """
 
   use AppWeb, :live_view
-  alias AppBackend.Simulations
-  alias AppBackend.Simulations.SimulationState
   alias AppWeb.DeviceControlLive.{Filters, Pagination, DeviceOperations, State}
   alias AppWeb.DeviceControlLive.{Toolbar, FilterModal, DeviceTable, PaginationControls, AddDevicesModal}
   require Logger
