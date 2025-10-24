@@ -6,6 +6,9 @@ defmodule AppBackend.MQTT.Subscriber do
   use GenServer
   require Logger
 
+  alias AppBackend.Simulations
+  alias AppBackend.MQTT.TopicManager
+
   @client_id "app_backend_subscriber"
 
   @doc """
@@ -21,7 +24,7 @@ defmodule AppBackend.MQTT.Subscriber do
   @impl true
   def init(_) do
     # Dynamically build subscriptions based on current simulations in the database
-    subs = AppBackend.Simulations.list_simulations()
+    subs = Simulations.list_simulations()
     |> Enum.flat_map(&build_subscriptions_for/1)
 
     {:ok, _pid} =
@@ -41,8 +44,8 @@ defmodule AppBackend.MQTT.Subscriber do
   """
   defp build_subscriptions_for(sim) do
     [
-      {AppBackend.MQTT.TopicManager.simulation_data_topic(sim.id), 0},
-      {AppBackend.MQTT.TopicManager.simulation_config_status_topic(sim.id), 1}
+      {TopicManager.simulation_data_topic(sim.id), 0},
+      {TopicManager.simulation_config_status_topic(sim.id), 1}
     ]
   end
 

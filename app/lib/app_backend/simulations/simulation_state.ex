@@ -2,6 +2,9 @@ defmodule AppBackend.Simulations.SimulationState do
   use GenServer
   require Logger
 
+  alias AppBackend.Simulations
+  alias AppBackend.Simulations.{Simulation, SimulationRegistry}
+
   @moduledoc """
   Manages persistent state for a single simulation.
   One GenServer per running simulation.
@@ -50,7 +53,7 @@ defmodule AppBackend.Simulations.SimulationState do
 
   def simulation_exists?(simulation_id) do
     sim_id = normalize_simulation_id(simulation_id)
-    case Registry.lookup(AppBackend.Simulations.SimulationRegistry, sim_id) do
+    case Registry.lookup(SimulationRegistry, sim_id) do
       [{_pid, _}] -> true
       [] -> false
     end
@@ -66,11 +69,11 @@ defmodule AppBackend.Simulations.SimulationState do
     Phoenix.PubSub.subscribe(AppBackend.PubSub, "device_updates:#{simulation_id}")
 
     # Load initial state from DB
-    simulation = AppBackend.Simulations.get_simulation(simulation_id)
+    simulation = Simulations.get_simulation(simulation_id)
 
     device_count = case simulation do
       nil -> 0
-      sim -> AppBackend.Simulations.Simulation.device_count(sim)
+      sim -> Simulation.device_count(sim)
     end
 
     # Initialize devices with placeholder data
@@ -303,6 +306,6 @@ defmodule AppBackend.Simulations.SimulationState do
   defp safe_string_to_integer(id) when is_binary(id), do: String.to_integer(id)
 
   defp via_tuple(simulation_id) do
-    {:via, Registry, {AppBackend.Simulations.SimulationRegistry, simulation_id}}
+    {:via, Registry, {SimulationRegistry, simulation_id}}
   end
 end

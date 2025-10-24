@@ -4,6 +4,7 @@ defmodule AppBackend.MQTT.ClientSupervisor do
   """
 
   use Supervisor
+  alias AppBackend.MQTT.{Publisher, Subscriber}
 
   @doc """
   Starts the ClientSupervisor and its children
@@ -18,8 +19,8 @@ defmodule AppBackend.MQTT.ClientSupervisor do
   @impl true
   def init(_init_arg) do
     children = [
-      AppBackend.MQTT.Publisher,
-      AppBackend.MQTT.Subscriber
+      Publisher,
+      Subscriber
     ]
 
     Supervisor.init(children, strategy: :one_for_one)

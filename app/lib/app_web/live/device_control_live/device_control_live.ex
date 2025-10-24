@@ -8,6 +8,7 @@ defmodule AppWeb.DeviceControlLive do
   alias AppBackend.Simulations
   alias AppBackend.Simulations.SimulationState
   alias AppWeb.DeviceControlLive.{Filters, Pagination, DeviceOperations, State}
+  alias AppWeb.DeviceControlLive.{Toolbar, FilterModal, DeviceTable, PaginationControls, AddDevicesModal}
   require Logger
 
   @page_size 20
@@ -165,35 +166,34 @@ defmodule AppWeb.DeviceControlLive do
   def render(assigns) do
     ~H"""
     <div phx-click="close_dropdown">
-      <AppWeb.DeviceControlLive.Header.render device_count={@device_count} message={@message} />
-
-      <AppWeb.DeviceControlLive.Toolbar.render
+      <Toolbar.render
         search_term={@search_term}
         total_devices={@total_devices}
         device_count={@device_count}
         show_actions_dropdown={@show_actions_dropdown}
+        message={@message}
       />
 
-      <AppWeb.DeviceControlLive.FilterModal.render
+      <FilterModal.render
         show_filters_modal={@show_filters_modal}
         search_term={@search_term}
         search_type={@search_type}
         status_filter={@status_filter}
       />
 
-      <AppWeb.DeviceControlLive.DeviceTable.render
+      <DeviceTable.render
         device_table_headers={@device_table_headers}
         device_value_list={@device_value_list}
       />
 
-      <AppWeb.DeviceControlLive.PaginationControls.render
+      <PaginationControls.render
         current_page={@current_page}
         total_pages={@total_pages}
         page_size={@page_size}
         total_devices={@total_devices}
       />
 
-      <AppWeb.DeviceControlLive.AddDevicesModal.render
+      <AddDevicesModal.render
         show_add_devices_modal={@show_add_devices_modal}
         device_models={@device_models}
       />
