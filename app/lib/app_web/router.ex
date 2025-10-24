@@ -10,16 +10,19 @@ defmodule AppWeb.Router do
     plug :put_secure_browser_headers
   end
 
+  pipeline :login_layout do
+    plug :put_root_layout, html: {AppWeb.Layouts, :login}
+  end
+
   pipeline :auth do
     plug AppWeb.AuthPlug
   end
 
   scope "/", AppWeb do
-    pipe_through :browser
+    pipe_through [:browser, :login_layout]
 
     get "/", PageController, :home
     get "/login", AuthController, :login
-    # controller action that is called when user submits login form
     post "/auth/authenticate", AuthController, :authenticate
     post "/logout", AuthController, :logout
     delete "/logout", AuthController, :logout
