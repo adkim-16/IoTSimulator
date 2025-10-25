@@ -10,16 +10,19 @@ defmodule AppWeb.Router do
     plug :put_secure_browser_headers
   end
 
+  pipeline :login_layout do
+    plug :put_root_layout, html: {AppWeb.Layouts, :login}
+  end
+
   pipeline :auth do
     plug AppWeb.AuthPlug
   end
 
   scope "/", AppWeb do
-    pipe_through :browser
+    pipe_through [:browser, :login_layout]
 
     get "/", PageController, :home
     get "/login", AuthController, :login
-    # controller action that is called when user submits login form
     post "/auth/authenticate", AuthController, :authenticate
     post "/logout", AuthController, :logout
     delete "/logout", AuthController, :logout
@@ -30,13 +33,5 @@ defmodule AppWeb.Router do
 
     live "/simulations", SimulationManagementLive
     live "/simulations/:sim/devices", DeviceControlLive
-  end
-
-  scope "/", AppWeb do
-    pipe_through [:browser, :auth]
-
-    post "/simulations/:sim_id/devices/set_count", DeviceController, :set_device_count
-    get  "/simulations/:sim_id/devices/get_count", DeviceController, :get_device_count
-    get  "/simulations/:sim_id/devices/status",    DeviceController, :get_device_status
   end
 end

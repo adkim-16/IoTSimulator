@@ -54,11 +54,14 @@ defmodule AppBackend.MQTT.SubscriberHandlerTest do
   describe "handle_message/3 - device telemetry messages" do
     test "handles valid device telemetry" do
       topic = ["iot", "devices", "simulation_5"]
-      payload = Jason.encode!(%{
-        "id" => "device_001",
-        "value" => 42.5,
-        "timestamp" => 1234567890
-      })
+
+      payload =
+        Jason.encode!(%{
+          "id" => "device_001",
+          "value" => 42.5,
+          "timestamp" => 1_234_567_890
+        })
+
       state = %{}
 
       # Just verify it doesn't crash

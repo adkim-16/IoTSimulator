@@ -24,10 +24,11 @@ defmodule AppBackend.DeviceModelsTest do
       assert changeset.changes.description == "HVAC Fan Controller"
       assert changeset.changes.default_frequency == 30
       assert changeset.changes.default_fan_speed == 50
+
       assert changeset.changes.capabilities == %{
-        "temperature_control" => true,
-        "fan_speed_control" => true
-      }
+               "temperature_control" => true,
+               "fan_speed_control" => true
+             }
     end
 
     test "valid changeset with only required fields" do

@@ -2,6 +2,8 @@ defmodule AppBackend.MQTT.Publisher do
   use GenServer
   require Logger
 
+  alias AppBackend.MQTT.TopicManager
+
   @client_id "app_backend_publisher"
 
   @doc """
@@ -39,7 +41,8 @@ defmodule AppBackend.MQTT.Publisher do
   Sets the desired device count for a simulation by publishing to its config topic
   """
   def set_device_count(sim_id, count) when is_integer(count) and count >= 0 do
-    topic = AppBackend.MQTT.TopicManager.simulation_config_topic(sim_id)
+    topic = TopicManager.simulation_config_topic(sim_id)
+
     payload =
       Jason.encode!(%{
         command: "set_device_count",
@@ -47,7 +50,10 @@ defmodule AppBackend.MQTT.Publisher do
         timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
       })
 
-    Logger.info("Published set_device_count=#{count} to #{topic} at #{DateTime.utc_now() |> DateTime.to_iso8601()}")
+    Logger.info(
+      "Published set_device_count=#{count} to #{topic} at #{DateTime.utc_now() |> DateTime.to_iso8601()}"
+    )
+
     publish(topic, payload, retain: true)
   end
 
@@ -55,7 +61,8 @@ defmodule AppBackend.MQTT.Publisher do
   Requests the current device count for a simulation by publishing to its config topic
   """
   def get_device_count(sim_id) do
-    topic = AppBackend.MQTT.TopicManager.simulation_config_topic(sim_id)
+    topic = TopicManager.simulation_config_topic(sim_id)
+
     payload =
       Jason.encode!(%{
         command: "get_device_count",
@@ -65,16 +72,12 @@ defmodule AppBackend.MQTT.Publisher do
     publish(topic, payload)
   end
 
-  @doc """
-  Retrieves the MQTT broker host name from environment variables or defaults
-  """
+  # Retrieves the MQTT broker host name from environment variables or defaults
   defp mqtt_host do
     System.get_env("MQTT_HOST") || "mqtt-broker"
   end
 
-  @doc """
-  Retrieves the MQTT broker port from environment variables or defaults
-  """
+  # Retrieves the MQTT broker port from environment variables or defaults
   defp mqtt_port do
     String.to_integer(System.get_env("MQTT_PORT") || "1883")
   end

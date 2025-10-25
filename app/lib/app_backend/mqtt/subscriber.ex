@@ -6,6 +6,9 @@ defmodule AppBackend.MQTT.Subscriber do
   use GenServer
   require Logger
 
+  alias AppBackend.Simulations
+  alias AppBackend.MQTT.{TopicManager, SubscriberHandler}
+
   @client_id "app_backend_subscriber"
 
   @doc """
@@ -21,14 +24,15 @@ defmodule AppBackend.MQTT.Subscriber do
   @impl true
   def init(_) do
     # Dynamically build subscriptions based on current simulations in the database
-    subs = AppBackend.Simulations.list_simulations()
-    |> Enum.flat_map(&build_subscriptions_for/1)
+    subs =
+      Simulations.list_simulations()
+      |> Enum.flat_map(&build_subscriptions_for/1)
 
     {:ok, _pid} =
       Tortoise.Connection.start_link(
         client_id: @client_id,
         server: {Tortoise.Transport.Tcp, host: mqtt_host(), port: mqtt_port()},
-        handler: {AppBackend.MQTT.SubscriberHandler, []},
+        handler: {SubscriberHandler, []},
         subscriptions: subs
       )
 
@@ -36,26 +40,20 @@ defmodule AppBackend.MQTT.Subscriber do
     {:ok, %{}}
   end
 
-  @doc """
-  Builds the subscription list for a given simulation
-  """
+  # Builds the subscription list for a given simulation
   defp build_subscriptions_for(sim) do
     [
-      {AppBackend.MQTT.TopicManager.simulation_data_topic(sim.id), 0},
-      {AppBackend.MQTT.TopicManager.simulation_config_status_topic(sim.id), 1}
+      {TopicManager.simulation_data_topic(sim.id), 0},
+      {TopicManager.simulation_config_status_topic(sim.id), 1}
     ]
   end
 
-  @doc """
-  Retrieves the MQTT broker host name
-  """
+  # Retrieves the MQTT broker host name
   defp mqtt_host do
     System.get_env("MQTT_HOST") || "mqtt-broker"
   end
 
-  @doc """
-  Retrieves the MQTT broker port
-  """
+  # Retrieves the MQTT broker port
   defp mqtt_port do
     String.to_integer(System.get_env("MQTT_PORT") || "1883")
   end

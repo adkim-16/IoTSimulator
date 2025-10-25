@@ -42,7 +42,7 @@ defmodule AppBackend.DockerManagerTest do
   describe "simulation_running?/1" do
     test "returns boolean for simulation status" do
       # Use a very unlikely simulation ID
-      simulation_id = 999999
+      simulation_id = 999_999
 
       # Should return boolean (may be true or false depending on environment)
       result = DockerManager.simulation_running?(simulation_id)
@@ -50,8 +50,8 @@ defmodule AppBackend.DockerManagerTest do
     end
 
     test "handles different simulation IDs" do
-      result1 = DockerManager.simulation_running?(111111)
-      result2 = DockerManager.simulation_running?(222222)
+      result1 = DockerManager.simulation_running?(111_111)
+      result2 = DockerManager.simulation_running?(222_222)
 
       assert is_boolean(result1)
       assert is_boolean(result2)
@@ -74,6 +74,7 @@ defmodule AppBackend.DockerManagerTest do
       case DockerManager.start_simulation_container(simulation_id) do
         {:ok, name} ->
           assert name == "simulation_#{simulation_id}"
+
         {:error, _message} ->
           # Expected if Docker image doesn't exist or container name conflicts
           assert true

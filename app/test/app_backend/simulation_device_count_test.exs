@@ -95,9 +95,10 @@ defmodule AppBackend.SimulationDeviceCountTest do
       retrieved = Repo.get(Simulation, simulation.id)
 
       assert retrieved.model_quantities == %{
-        "hvac_fan_001" => 5,
-        "air_sensor_001" => 10
-      }
+               "hvac_fan_001" => 5,
+               "air_sensor_001" => 10
+             }
+
       assert Simulation.device_count(retrieved) == 15
     end
 

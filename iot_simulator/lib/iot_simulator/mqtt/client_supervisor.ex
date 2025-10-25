@@ -5,6 +5,8 @@ defmodule IotSimulator.MQTT.ClientSupervisor do
 
   use Supervisor
 
+  alias IotSimulator.MQTT.{Publisher, Subscriber}
+
   @doc """
   Starts the MQTT Client Supervisor
   """
@@ -12,14 +14,12 @@ defmodule IotSimulator.MQTT.ClientSupervisor do
     Supervisor.start_link(__MODULE__, init_arg, name: __MODULE__)
   end
 
-  @doc """
-  Initializes the supervisor with publisher and subscriber clients
-  """
+  # Initializes the supervisor with publisher and subscriber clients
   @impl true
   def init(_init_arg) do
     children = [
-      IotSimulator.MQTT.Publisher,
-      IotSimulator.MQTT.Subscriber
+      Publisher,
+      Subscriber
     ]
 
     Supervisor.init(children, strategy: :one_for_one)
