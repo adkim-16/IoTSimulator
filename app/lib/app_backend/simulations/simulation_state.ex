@@ -79,19 +79,19 @@ defmodule AppBackend.Simulations.SimulationState do
         sim -> Simulation.device_count(sim)
       end
 
-    # Initialize devices with placeholder data
+    # Initialize devices with proper data
     device_value_list =
       1..device_count
       |> Enum.map(fn n ->
         %{
           "id" => to_string(n),
-          "location" => nil,
-          "status" => "TBD",
-          "battery" => nil,
-          "frequency" => nil,
-          "type" => nil,
-          "value" => nil,
-          "last_updated" => nil,
+          "location" => generate_location(n),
+          "status" => generate_status(n),
+          "battery" => generate_battery(n),
+          "frequency" => generate_frequency(n),
+          "type" => generate_device_type(n),
+          "value" => generate_value(n),
+          "last_updated" => DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"),
           "selected" => false
         }
       end)
@@ -219,16 +219,16 @@ defmodule AppBackend.Simulations.SimulationState do
       1..count
       |> Enum.map(fn n ->
         device_id = to_string(n)
-        # Keep existing device data if it exists
+        # Keep existing device data if it exists, otherwise generate new data
         Map.get(state.device_value_map, device_id, %{
           "id" => device_id,
-          "location" => nil,
-          "status" => "TBD",
-          "battery" => nil,
-          "frequency" => nil,
-          "type" => nil,
-          "value" => nil,
-          "last_updated" => nil,
+          "location" => generate_location(n),
+          "status" => generate_status(n),
+          "battery" => generate_battery(n),
+          "frequency" => generate_frequency(n),
+          "type" => generate_device_type(n),
+          "value" => generate_value(n),
+          "last_updated" => DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"),
           "selected" => false
         })
       end)
@@ -328,5 +328,46 @@ defmodule AppBackend.Simulations.SimulationState do
 
   defp via_tuple(simulation_id) do
     {:via, Registry, {SimulationRegistry, simulation_id}}
+  end
+
+  # Device data generation helpers
+  defp generate_location(n) do
+    locations = [
+      "Office Floor 1",
+      "Office Floor 2",
+      "Conference Room A",
+      "Server Room",
+      "Building A - Floor 1",
+      "Building A - Floor 2",
+      "Building B - Lab 101",
+      "Outdoor - Parking Lot"
+    ]
+    Enum.at(locations, rem(n - 1, length(locations)))
+  end
+
+  defp generate_status(n) do
+    case rem(n, 2) do
+      0 -> "🌐 Online"
+      _ -> "🔴 Offline"
+    end
+  end
+
+  defp generate_battery(n) do
+    "#{rem(n, 100)}%"
+  end
+
+  defp generate_frequency(n) do
+    "#{50 + rem(n, 30)}Hz"
+  end
+
+  defp generate_device_type(n) do
+    case rem(n, 2) do
+      0 -> "hvac_fan_001"
+      _ -> "air_sensor_001"
+    end
+  end
+
+  defp generate_value(n) do
+    "#{20 + rem(n, 60)}"
   end
 end

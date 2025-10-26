@@ -17,7 +17,7 @@ defmodule AppWeb.DeviceControlLive do
 
   require Logger
 
-  @page_size 20
+  @page_size 30
 
   @impl true
   def mount(%{"sim" => simulation_id}, _session, socket) do
@@ -144,6 +144,7 @@ defmodule AppWeb.DeviceControlLive do
     {:noreply, DeviceOperations.add_devices(socket, params)}
   end
 
+
   @impl true
   def handle_event("remove_selected_devices", _params, socket) do
     {:noreply, DeviceOperations.remove_selected_devices(socket)}
@@ -204,6 +205,7 @@ defmodule AppWeb.DeviceControlLive do
       <AddDevicesModal.render
         show_add_devices_modal={@show_add_devices_modal}
         device_models={@device_models}
+        add_device_quantities={@add_device_quantities}
       />
     </div>
     """
