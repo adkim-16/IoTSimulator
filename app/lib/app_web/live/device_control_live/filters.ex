@@ -74,7 +74,13 @@ defmodule AppWeb.DeviceControlLive.Filters do
     devices
     |> filter_by_search(search_term, search_type)
     |> filter_by_status(status_filter)
-    |> Enum.sort_by(& &1["id"])
+    |> Enum.sort_by(fn device ->
+      case device["id"] do
+        id when is_integer(id) -> id
+        id when is_binary(id) -> String.to_integer(id)
+        _ -> 0
+      end
+    end)
   end
 
   defp filter_by_search(devices, "", _search_type), do: devices
