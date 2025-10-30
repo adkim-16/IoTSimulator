@@ -31,11 +31,12 @@ defmodule AppWeb.DeviceControlLive.Toolbar do
       <div class="flex items-center gap-4">
         <h2 class="text-white font-semibold">Devices:</h2>
 
-        <div class="relative">
+        <form phx-submit="search_change" class="relative">
           <input
             type="text"
             placeholder="Search devices..."
             value={@search_term}
+            name="search_term"
             phx-change="search_change"
             phx-debounce="150"
             class="pl-10 pr-4 py-2 bg-gray-700 text-white border border-gray-600 rounded-md w-80 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
@@ -46,7 +47,7 @@ defmodule AppWeb.DeviceControlLive.Toolbar do
               <path d="m21 21-4.35-4.35"></path>
             </svg>
           </div>
-        </div>
+        </form>
 
         <button
           phx-click="show_filters_modal"
@@ -71,28 +72,69 @@ defmodule AppWeb.DeviceControlLive.Toolbar do
         </div>
       </div>
 
-      <div class="relative" phx-click="stop_propagation">
+      <div class="relative inline-block" phx-click="stop_propagation">
         <button
           phx-click="toggle_actions_dropdown"
-          class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md transition-colors"
+          class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md transition-colors flex items-center gap-2 shadow-md"
         >
-          Actions ▼
+          <span>Actions</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
         </button>
 
         <%= if @show_actions_dropdown do %>
-          <div class="absolute right-0 mt-2 bg-gray-700 min-w-48 shadow-lg z-10 rounded-md border border-gray-600">
-            <button
-              phx-click="show_add_devices_modal"
-              class="w-full px-4 py-3 text-left text-white hover:bg-gray-600 transition-colors border-b border-gray-600"
-            >
-              ➕ Add Devices
-            </button>
-            <button
-              phx-click="remove_selected_devices"
-              class="w-full px-4 py-3 text-left text-white hover:bg-gray-600 transition-colors"
-            >
-              🗑️ Remove Selected
-            </button>
+          <div class="absolute right-0 mt-2 bg-gray-800 shadow-2xl z-50 rounded-lg border border-gray-600 min-w-56 overflow-hidden">
+            <!-- Dropdown arrow/caret -->
+            <div class="absolute -top-2 right-4 w-4 h-4 bg-gray-800 border-l border-t border-gray-600 transform rotate-45"></div>
+
+            <div class="py-1">
+              <button
+                phx-click="show_add_devices_modal"
+                class="w-full px-4 py-3 text-left text-white hover:bg-gray-700 transition-colors flex items-center gap-3 group"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="group-hover:text-blue-400 transition-colors">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="12" y1="8" x2="12" y2="16"></line>
+                  <line x1="8" y1="12" x2="16" y2="12"></line>
+                </svg>
+                <span>Add Devices</span>
+              </button>
+
+              <button
+                phx-click="select_all"
+                class="w-full px-4 py-3 text-left text-white hover:bg-gray-700 transition-colors flex items-center gap-3 group"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="group-hover:text-blue-400 transition-colors">
+                  <polyline points="9 11 12 14 22 4"></polyline>
+                  <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+                </svg>
+                <span>Select All</span>
+              </button>
+
+              <button
+                phx-click="deselect_all"
+                class="w-full px-4 py-3 text-left text-white hover:bg-gray-700 transition-colors flex items-center gap-3 group"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="group-hover:text-blue-400 transition-colors">
+                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                </svg>
+                <span>Deselect All</span>
+              </button>
+
+              <div class="border-t border-gray-600 my-1"></div>
+
+              <button
+                phx-click="remove_selected_devices"
+                class="w-full px-4 py-3 text-left text-red-400 hover:bg-red-900/20 hover:text-red-300 transition-colors flex items-center gap-3 group"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="group-hover:text-red-300 transition-colors">
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                </svg>
+                <span>Remove Selected</span>
+              </button>
+            </div>
           </div>
         <% end %>
       </div>

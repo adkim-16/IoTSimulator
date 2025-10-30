@@ -72,7 +72,9 @@ defmodule AppWeb.DeviceControlLive.State do
       show_filters_modal: false,
       search_term: "",
       search_type: "contains",
-      status_filter: "all"
+      status_filter: "all",
+      type_filter: "all",
+      location_filter: "all"
     )
   end
 
@@ -96,7 +98,9 @@ defmodule AppWeb.DeviceControlLive.State do
         new_state.device_value_list,
         socket.assigns.search_term,
         socket.assigns.search_type,
-        socket.assigns.status_filter
+        socket.assigns.status_filter,
+        socket.assigns.type_filter,
+        socket.assigns.location_filter
       )
 
     total_devices = length(filtered_devices)

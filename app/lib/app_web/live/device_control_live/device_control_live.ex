@@ -123,6 +123,11 @@ defmodule AppWeb.DeviceControlLive do
     {:noreply, Filters.update_search(socket, search_term)}
   end
 
+  @impl true
+  def handle_event("search_change", %{"search_term" => search_term}, socket) do
+    {:noreply, Filters.update_search(socket, search_term)}
+  end
+
   # Event handlers - Device Operations
   @impl true
   def handle_event("toggle_actions_dropdown", _params, socket) do
@@ -153,6 +158,16 @@ defmodule AppWeb.DeviceControlLive do
   @impl true
   def handle_event("toggle_row", %{"id" => device_id}, socket) do
     {:noreply, DeviceOperations.toggle_device_selection(socket, device_id)}
+  end
+
+  @impl true
+  def handle_event("select_all", _params, socket) do
+    {:noreply, DeviceOperations.select_all(socket)}
+  end
+
+  @impl true
+  def handle_event("deselect_all", _params, socket) do
+    {:noreply, DeviceOperations.deselect_all(socket)}
   end
 
   # Event handlers - UI
@@ -188,6 +203,9 @@ defmodule AppWeb.DeviceControlLive do
         search_term={@search_term}
         search_type={@search_type}
         status_filter={@status_filter}
+        type_filter={@type_filter}
+        location_filter={@location_filter}
+        all_devices={@original_device_value_map}
       />
 
       <DeviceTable.render

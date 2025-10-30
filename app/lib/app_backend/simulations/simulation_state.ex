@@ -52,6 +52,16 @@ defmodule AppBackend.Simulations.SimulationState do
     GenServer.cast(via_tuple(sim_id), {:update_device_count, count})
   end
 
+  def update_model_quantities(simulation_id, model_quantities) do
+    sim_id = normalize_simulation_id(simulation_id)
+    GenServer.cast(via_tuple(sim_id), {:update_model_quantities, model_quantities})
+  end
+
+  def remove_devices_and_renumber(simulation_id, device_ids_to_remove) do
+    sim_id = normalize_simulation_id(simulation_id)
+    GenServer.cast(via_tuple(sim_id), {:remove_devices_and_renumber, device_ids_to_remove})
+  end
+
   def simulation_exists?(simulation_id) do
     sim_id = normalize_simulation_id(simulation_id)
 
@@ -79,7 +89,13 @@ defmodule AppBackend.Simulations.SimulationState do
         sim -> Simulation.device_count(sim)
       end
 
-    # Initialize devices with proper data
+    model_quantities =
+      case simulation do
+        nil -> %{}
+        sim -> sim.model_quantities || %{}
+      end
+
+    # Initialize devices with proper data using model_quantities for type distribution
     device_value_list =
       1..device_count
       |> Enum.map(fn n ->
@@ -89,7 +105,7 @@ defmodule AppBackend.Simulations.SimulationState do
           "status" => generate_status(n),
           "battery" => generate_battery(n),
           "frequency" => generate_frequency(n),
-          "type" => generate_device_type(n),
+          "type" => get_device_type_for_index(n, model_quantities),
           "value" => generate_value(n),
           "last_updated" => DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"),
           "selected" => false
@@ -107,6 +123,7 @@ defmodule AppBackend.Simulations.SimulationState do
       device_status: %{},
       device_value_map: device_value_map,
       device_value_list: device_value_list,
+      model_quantities: model_quantities,
       last_updated: DateTime.utc_now()
     }
 
@@ -215,6 +232,8 @@ defmodule AppBackend.Simulations.SimulationState do
   @impl true
   def handle_cast({:update_device_count, count}, state) do
     # When device count changes, recreate the device list
+    model_quantities = state.model_quantities || %{}
+
     device_value_list =
       1..count
       |> Enum.map(fn n ->
@@ -226,7 +245,7 @@ defmodule AppBackend.Simulations.SimulationState do
           "status" => generate_status(n),
           "battery" => generate_battery(n),
           "frequency" => generate_frequency(n),
-          "type" => generate_device_type(n),
+          "type" => get_device_type_for_index(n, model_quantities),
           "value" => generate_value(n),
           "last_updated" => DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"),
           "selected" => false
@@ -243,6 +262,125 @@ defmodule AppBackend.Simulations.SimulationState do
       | device_count: count,
         device_value_map: device_value_map,
         device_value_list: device_value_list,
+        last_updated: DateTime.utc_now()
+    }
+
+    Phoenix.PubSub.broadcast(
+      AppBackend.PubSub,
+      "simulation_state:#{state.simulation_id}",
+      {:state_updated, new_state}
+    )
+
+    {:noreply, new_state}
+  end
+
+  @impl true
+  def handle_cast({:update_model_quantities, model_quantities}, state) do
+    # Update model_quantities and regenerate device types based on new quantities
+    # Reload from database to get latest model_quantities
+    simulation = Simulations.get_simulation(state.simulation_id)
+
+    updated_model_quantities =
+      case simulation do
+        nil -> model_quantities
+        sim -> sim.model_quantities || model_quantities
+      end
+
+    # Update types for existing devices only - don't regenerate devices that don't exist
+    # Use the actual devices in the map, not create from scratch
+    updated_devices =
+      state.device_value_map
+      |> Map.values()
+      |> Enum.sort_by(&safe_string_to_integer(&1["id"]))
+      |> Enum.with_index(1)
+      |> Enum.map(fn {device, index} ->
+        # Update device type based on model_quantities for this index
+        device
+        |> Map.put("type", get_device_type_for_index(index, updated_model_quantities))
+      end)
+
+    updated_map =
+      updated_devices
+      |> Enum.map(&{&1["id"], &1})
+      |> Enum.into(%{})
+
+    new_state = %{
+      state
+      | model_quantities: updated_model_quantities,
+        device_value_map: updated_map,
+        device_value_list: updated_devices,
+        last_updated: DateTime.utc_now()
+    }
+
+    Phoenix.PubSub.broadcast(
+      AppBackend.PubSub,
+      "simulation_state:#{state.simulation_id}",
+      {:state_updated, new_state}
+    )
+
+    {:noreply, new_state}
+  end
+
+  @impl true
+  def handle_cast({:remove_devices_and_renumber, device_ids_to_remove}, state) do
+    # Convert all device IDs to strings for consistency (they should already be strings, but ensure)
+    device_ids_str = Enum.map(device_ids_to_remove, &to_string/1)
+
+    Logger.info("[SimulationState] Removing devices: #{inspect(device_ids_str)} from #{map_size(state.device_value_map)} devices")
+
+    # Remove the selected devices from the map
+    updated_map =
+      Enum.reduce(device_ids_str, state.device_value_map, fn device_id, acc ->
+        if Map.has_key?(acc, device_id) do
+          Map.delete(acc, device_id)
+        else
+          Logger.warning("[SimulationState] Device ID #{device_id} not found in map")
+          acc
+        end
+      end)
+
+    Logger.info("[SimulationState] After removal: #{map_size(updated_map)} devices remaining")
+
+    # Get remaining devices sorted by their current ID (as integer)
+    remaining_devices =
+      updated_map
+      |> Map.values()
+      |> Enum.sort_by(&safe_string_to_integer(&1["id"]))
+
+    # Renumber devices sequentially starting from 1
+    # If no devices remaining, create empty state
+    {renumbered_devices, renumbered_map, new_count} =
+      if length(remaining_devices) == 0 do
+        {[], %{}, 0}
+      else
+        renumbered_devices =
+          remaining_devices
+          |> Enum.with_index(1)
+          |> Enum.map(fn {device, new_index} ->
+            device_id = to_string(new_index)
+
+            # Update device ID and preserve other attributes
+            device
+            |> Map.put("id", device_id)
+            |> Map.put("selected", false) # Clear selection after removal
+          end)
+
+        # Rebuild the device map with new IDs
+        renumbered_map =
+          renumbered_devices
+          |> Enum.map(&{&1["id"], &1})
+          |> Enum.into(%{})
+
+        {renumbered_devices, renumbered_map, length(renumbered_devices)}
+      end
+
+    Logger.info("[SimulationState] Final count: #{new_count} devices")
+
+    new_state = %{
+      state
+      | device_count: new_count,
+        device_value_map: renumbered_map,
+        device_value_list: renumbered_devices,
         last_updated: DateTime.utc_now()
     }
 
@@ -364,6 +502,37 @@ defmodule AppBackend.Simulations.SimulationState do
     case rem(n, 2) do
       0 -> "hvac_fan_001"
       _ -> "air_sensor_001"
+    end
+  end
+
+  # Get device type for a specific device index based on model_quantities
+  # Example: model_quantities = %{"hvac_fan_001" => 2, "air_sensor_001" => 3}
+  # Device 1-2 will be "hvac_fan_001", Device 3-5 will be "air_sensor_001"
+  defp get_device_type_for_index(device_index, model_quantities) when map_size(model_quantities) == 0 do
+    # Fallback to old logic if no model_quantities
+    generate_device_type(device_index)
+  end
+
+  defp get_device_type_for_index(device_index, model_quantities) do
+    # Build a list of device types with their ranges
+    # [{"hvac_fan_001", 1, 2}, {"air_sensor_001", 3, 5}]
+    type_ranges =
+      model_quantities
+      |> Enum.reduce({[], 1}, fn {device_type, count}, {ranges, start_index} ->
+        end_index = start_index + count - 1
+        new_ranges = ranges ++ [{device_type, start_index, end_index}]
+        {new_ranges, end_index + 1}
+      end)
+      |> elem(0)
+
+    # Find which type range this device index falls into
+    case Enum.find(type_ranges, fn {_type, start, ending} ->
+           device_index >= start and device_index <= ending
+         end) do
+      {device_type, _, _} -> device_type
+      nil ->
+        # If device index is beyond all ranges, use fallback
+        generate_device_type(device_index)
     end
   end
 

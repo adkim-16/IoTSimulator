@@ -25,29 +25,95 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
   end
 
   def remove_selected_devices(socket) do
+    # Get selected devices from the original device_value_map (not filtered all_devices)
+    # This ensures we're removing from the actual source of truth
     selected_devices =
-      socket.assigns.all_devices
-      |> Enum.filter(fn device -> Map.get(device, "selected", false) end)
+      socket.assigns.device_value_map
+      |> Map.values()
+      |> Enum.filter(fn device ->
+        selected = Map.get(device, "selected", false)
+        Logger.info("Device #{device["id"]} selected: #{selected}")
+        selected
+      end)
+
+    Logger.info("Found #{length(selected_devices)} selected devices to remove: #{inspect(Enum.map(selected_devices, & &1["id"]))}")
 
     if length(selected_devices) > 0 do
       case Simulations.get_simulation(socket.assigns.simulation_id) do
         nil ->
           Phoenix.Component.assign(socket, message: "Simulation not found")
 
-        _simulation ->
+        simulation ->
+          # Get the IDs of devices to remove (as strings for consistency)
+          device_ids_to_remove =
+            selected_devices
+            |> Enum.map(fn device -> to_string(device["id"]) end)
+            |> Enum.uniq()
+
+          Logger.info("Removing device IDs: #{inspect(device_ids_to_remove)}")
+
+          # Calculate new total count
           new_total_count = max(0, socket.assigns.device_count - length(selected_devices))
 
-          AppBackend.MQTT.Publisher.set_device_count(
-            socket.assigns.simulation_id,
-            new_total_count
-          )
+          # Update database simulation model_quantities
+          # We need to update the model_quantities to reflect the removal
+          # Since we're removing specific devices, we need to adjust model counts
+          updated_model_quantities =
+            Enum.reduce(selected_devices, simulation.model_quantities, fn device, acc ->
+              device_type = device["type"] || "default"
 
-          SimulationState.update_device_count(socket.assigns.simulation_id, new_total_count)
+              # Decrement count for this device type, but don't go below 0
+              Map.update(acc, device_type, 0, fn current_count ->
+                max(0, current_count - 1)
+              end)
+            end)
 
-          Phoenix.Component.assign(socket,
-            show_actions_dropdown: false,
-            message: "Removed #{length(selected_devices)} device(s)"
-          )
+          # Update simulation in database
+          case Simulations.update_simulation(simulation.id, %{
+                 model_quantities: updated_model_quantities
+               }) do
+            {:ok, updated_simulation} ->
+              # Send MQTT command to update simulator first
+              AppBackend.MQTT.Publisher.set_device_count(
+                socket.assigns.simulation_id,
+                new_total_count
+              )
+
+              # Remove devices and renumber remaining devices sequentially
+              # This removes the selected devices and renumbers the rest properly
+              # Do this before updating model_quantities to ensure proper state
+              SimulationState.remove_devices_and_renumber(
+                socket.assigns.simulation_id,
+                device_ids_to_remove
+              )
+
+              # Update model_quantities in SimulationState so device types are correct
+              # Only update if there are still devices remaining
+              if new_total_count > 0 do
+                SimulationState.update_model_quantities(
+                  socket.assigns.simulation_id,
+                  updated_simulation.model_quantities
+                )
+              end
+
+              # Broadcast simulation update
+              Phoenix.PubSub.broadcast(
+                AppBackend.PubSub,
+                "simulations",
+                {:simulation_updated, updated_simulation}
+              )
+
+              Phoenix.Component.assign(socket,
+                show_actions_dropdown: false,
+                message: "Removed #{length(selected_devices)} device(s). Devices renumbered."
+              )
+
+            {:error, changeset} ->
+              Phoenix.Component.assign(socket,
+                show_actions_dropdown: false,
+                message: "Failed to remove devices: #{inspect(changeset.errors)}"
+              )
+          end
       end
     else
       Phoenix.Component.assign(socket,
@@ -98,6 +164,88 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
     )
   end
 
+  def select_all(socket) do
+    # Select all devices regardless of filters
+    all_device_ids =
+      socket.assigns.device_value_map
+      |> Map.keys()
+
+    updated_device_value_map =
+      Enum.reduce(all_device_ids, socket.assigns.device_value_map, fn device_id, acc ->
+        device = Map.get(acc, device_id)
+        updated_device = Map.put(device, "selected", true)
+
+        SimulationState.update_device(
+          socket.assigns.simulation_id,
+          device_id,
+          %{"selected" => true}
+        )
+
+        Map.put(acc, device_id, updated_device)
+      end)
+
+    updated_all_devices =
+      Enum.map(socket.assigns.all_devices, fn device ->
+        Map.get(updated_device_value_map, device["id"], device)
+      end)
+
+    paginated_list =
+      Pagination.paginate_list(
+        updated_all_devices,
+        socket.assigns.current_page,
+        socket.assigns.page_size
+      )
+
+    Phoenix.Component.assign(socket,
+      device_value_map: updated_device_value_map,
+      all_devices: updated_all_devices,
+      device_value_list: paginated_list,
+      show_actions_dropdown: false,
+      message: "Selected all #{length(all_device_ids)} device(s)"
+    )
+  end
+
+  def deselect_all(socket) do
+    # Deselect all devices
+    all_device_ids =
+      socket.assigns.device_value_map
+      |> Map.keys()
+
+    updated_device_value_map =
+      Enum.reduce(all_device_ids, socket.assigns.device_value_map, fn device_id, acc ->
+        device = Map.get(acc, device_id)
+        updated_device = Map.put(device, "selected", false)
+
+        SimulationState.update_device(
+          socket.assigns.simulation_id,
+          device_id,
+          %{"selected" => false}
+        )
+
+        Map.put(acc, device_id, updated_device)
+      end)
+
+    updated_all_devices =
+      Enum.map(socket.assigns.all_devices, fn device ->
+        Map.get(updated_device_value_map, device["id"], device)
+      end)
+
+    paginated_list =
+      Pagination.paginate_list(
+        updated_all_devices,
+        socket.assigns.current_page,
+        socket.assigns.page_size
+      )
+
+    Phoenix.Component.assign(socket,
+      device_value_map: updated_device_value_map,
+      all_devices: updated_all_devices,
+      device_value_list: paginated_list,
+      show_actions_dropdown: false,
+      message: "Deselected all devices"
+    )
+  end
+
   defp parse_add_quantities(device_models, params) do
     device_models
     |> Enum.map(fn model ->
@@ -134,6 +282,12 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
             new_total_count = Simulation.device_count(updated_simulation)
             Publisher.set_device_count(socket.assigns.simulation_id, new_total_count)
             SimulationState.update_device_count(socket.assigns.simulation_id, new_total_count)
+
+            # Update model_quantities in SimulationState so device types are correct
+            SimulationState.update_model_quantities(
+              socket.assigns.simulation_id,
+              updated_simulation.model_quantities
+            )
 
             Phoenix.PubSub.broadcast(
               AppBackend.PubSub,
