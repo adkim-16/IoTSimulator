@@ -165,23 +165,27 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
   end
 
   def select_all(socket) do
-    # Select all devices regardless of filters
-    all_device_ids =
-      socket.assigns.device_value_map
-      |> Map.keys()
+    # Select only the filtered/shown devices
+    filtered_device_ids =
+      socket.assigns.all_devices
+      |> Enum.map(fn device -> device["id"] end)
 
     updated_device_value_map =
-      Enum.reduce(all_device_ids, socket.assigns.device_value_map, fn device_id, acc ->
+      Enum.reduce(filtered_device_ids, socket.assigns.device_value_map, fn device_id, acc ->
         device = Map.get(acc, device_id)
-        updated_device = Map.put(device, "selected", true)
+        if device do
+          updated_device = Map.put(device, "selected", true)
 
-        SimulationState.update_device(
-          socket.assigns.simulation_id,
-          device_id,
-          %{"selected" => true}
-        )
+          SimulationState.update_device(
+            socket.assigns.simulation_id,
+            device_id,
+            %{"selected" => true}
+          )
 
-        Map.put(acc, device_id, updated_device)
+          Map.put(acc, device_id, updated_device)
+        else
+          acc
+        end
       end)
 
     updated_all_devices =
@@ -201,28 +205,32 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
       all_devices: updated_all_devices,
       device_value_list: paginated_list,
       show_actions_dropdown: false,
-      message: "Selected all #{length(all_device_ids)} device(s)"
+      message: "Selected all #{length(filtered_device_ids)} device(s)"
     )
   end
 
   def deselect_all(socket) do
-    # Deselect all devices
-    all_device_ids =
-      socket.assigns.device_value_map
-      |> Map.keys()
+    # Deselect only the filtered/shown devices
+    filtered_device_ids =
+      socket.assigns.all_devices
+      |> Enum.map(fn device -> device["id"] end)
 
     updated_device_value_map =
-      Enum.reduce(all_device_ids, socket.assigns.device_value_map, fn device_id, acc ->
+      Enum.reduce(filtered_device_ids, socket.assigns.device_value_map, fn device_id, acc ->
         device = Map.get(acc, device_id)
-        updated_device = Map.put(device, "selected", false)
+        if device do
+          updated_device = Map.put(device, "selected", false)
 
-        SimulationState.update_device(
-          socket.assigns.simulation_id,
-          device_id,
-          %{"selected" => false}
-        )
+          SimulationState.update_device(
+            socket.assigns.simulation_id,
+            device_id,
+            %{"selected" => false}
+          )
 
-        Map.put(acc, device_id, updated_device)
+          Map.put(acc, device_id, updated_device)
+        else
+          acc
+        end
       end)
 
     updated_all_devices =
@@ -242,7 +250,7 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
       all_devices: updated_all_devices,
       device_value_list: paginated_list,
       show_actions_dropdown: false,
-      message: "Deselected all devices"
+      message: "Deselected all #{length(filtered_device_ids)} device(s)"
     )
   end
 
