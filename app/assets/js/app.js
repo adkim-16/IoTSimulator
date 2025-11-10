@@ -30,7 +30,25 @@ import {LiveSocket} from "../vendor/phoenix_live_view.esm.js"
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
-  params: {_csrf_token: csrfToken}
+  params: {_csrf_token: csrfToken},
+  hooks: {
+    PageVisibility: {
+      mounted() {
+        this.handleVisibilityChange = () => {
+          const isVisible = !document.hidden
+          this.pushEvent("page_visibility_change", {visible: isVisible})
+        }
+        document.addEventListener("visibilitychange", this.handleVisibilityChange)
+        // Send initial visibility state
+        this.handleVisibilityChange()
+      },
+      destroyed() {
+        if (this.handleVisibilityChange) {
+          document.removeEventListener("visibilitychange", this.handleVisibilityChange)
+        }
+      }
+    }
+  }
 })
 
 liveSocket.connect()

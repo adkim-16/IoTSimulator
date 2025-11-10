@@ -7,6 +7,7 @@ defmodule AppWeb.DeviceControlLive do
   use AppWeb, :live_view
   alias AppWeb.DeviceControlLive.{Filters, Pagination, DeviceOperations, State}
   alias AppBackend.SystemMetrics
+  alias AppBackend.Simulations.SimulationState
 
   alias AppWeb.DeviceControlLive.{
     Toolbar,
@@ -34,7 +35,10 @@ defmodule AppWeb.DeviceControlLive do
 
     socket =
       State.initialize_socket(socket, simulation_id, initial_state, device_models, @page_size)
-      |> assign(cpu_utilization: SystemMetrics.get_cpu_utilization())
+      |> assign(
+        cpu_utilization: SystemMetrics.get_cpu_utilization(),
+        page_visible: true
+      )
 
     {:ok, socket}
   end
@@ -42,12 +46,20 @@ defmodule AppWeb.DeviceControlLive do
   # PubSub message handlers
   @impl true
   def handle_info({:device_updated, device_id, updated_device}, socket) do
-    {:noreply, State.update_single_device(socket, device_id, updated_device)}
+    if socket.assigns.page_visible do
+      {:noreply, State.update_single_device(socket, device_id, updated_device)}
+    else
+      {:noreply, socket}
+    end
   end
 
   @impl true
   def handle_info({:state_updated, new_state}, socket) do
-    {:noreply, State.handle_full_state_update(socket, new_state)}
+    if socket.assigns.page_visible do
+      {:noreply, State.handle_full_state_update(socket, new_state)}
+    else
+      {:noreply, socket}
+    end
   end
 
   @impl true
@@ -202,9 +214,35 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
+  def handle_event("page_visibility_change", %{"visible" => visible}, socket) do
+    socket = assign(socket, page_visible: visible)
+
+    socket =
+      if visible do
+        # Page became visible, refresh state and resume updates
+        latest_state = SimulationState.get_state(socket.assigns.simulation_id)
+
+        case latest_state do
+          {:ok, state} ->
+            socket
+            |> State.handle_full_state_update(state)
+            |> assign(cpu_utilization: SystemMetrics.get_cpu_utilization())
+
+          _ ->
+            socket
+        end
+      else
+        # Page became hidden, just update the flag
+        socket
+      end
+
+    {:noreply, socket}
+  end
+
+  @impl true
   def render(assigns) do
     ~H"""
-    <div phx-click="close_dropdown">
+    <div id="device-control-page" phx-hook="PageVisibility" phx-click="close_dropdown">
       <Toolbar.render
         search_term={@search_term}
         total_devices={@total_devices}
