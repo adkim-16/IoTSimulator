@@ -26,6 +26,7 @@ defmodule AppWeb.DeviceControlLive do
   def mount(%{"sim" => simulation_id}, _session, socket) do
     if connected?(socket) do
       Phoenix.PubSub.subscribe(AppBackend.PubSub, "simulation_state:#{simulation_id}")
+      Phoenix.PubSub.subscribe(AppBackend.PubSub, "simulations")
       Logger.info("[DeviceControlLive] Subscribing to simulation_state:#{simulation_id}")
       schedule_cpu_update()
     end
@@ -37,7 +38,8 @@ defmodule AppWeb.DeviceControlLive do
       State.initialize_socket(socket, simulation_id, initial_state, device_models, @page_size)
       |> assign(
         cpu_utilization: SystemMetrics.get_cpu_utilization(),
-        page_visible: true
+        page_visible: true,
+        current_simulation_id: simulation_id
       )
 
     {:ok, socket}
@@ -101,6 +103,11 @@ defmodule AppWeb.DeviceControlLive do
     cpu_utilization = SystemMetrics.get_cpu_utilization()
     schedule_cpu_update()
     {:noreply, assign(socket, cpu_utilization: cpu_utilization)}
+  end
+
+  @impl true
+  def handle_info({:simulation_status_changed, _simulation_id, _status}, socket) do
+    {:noreply, State.update_running_simulations(socket)}
   end
 
   @impl true
@@ -214,6 +221,18 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
+  def handle_event("navigate_simulation", %{"simulation_id" => simulation_id_param}, socket) do
+    simulation_id = (simulation_id_param || "") |> String.trim()
+    current_simulation_id = to_string(socket.assigns.simulation_id)
+
+    cond do
+      simulation_id == "" -> {:noreply, socket}
+      simulation_id == current_simulation_id -> {:noreply, socket}
+      true -> {:noreply, push_navigate(socket, to: ~p"/simulations/#{simulation_id}/devices")}
+    end
+  end
+
+  @impl true
   def handle_event("page_visibility_change", %{"visible" => visible}, socket) do
     socket = assign(socket, page_visible: visible)
 
@@ -250,6 +269,8 @@ defmodule AppWeb.DeviceControlLive do
         show_actions_dropdown={@show_actions_dropdown}
         message={@message}
         cpu_utilization={@cpu_utilization}
+        running_simulations={@running_simulations}
+        current_simulation_id={@simulation_id}
       />
 
       <FilterModal.render

@@ -4,9 +4,24 @@ defmodule AppWeb.DeviceControlLive.State do
   """
 
   alias AppBackend.Simulations
-  alias AppBackend.Simulations.SimulationState
+  alias AppBackend.Simulations.{SimulationManager, SimulationState}
   alias AppWeb.DeviceControlLive.{Filters, Pagination}
   require Logger
+
+  @default_device_models [
+    %{
+      id: "hvac_fan_001",
+      name: "HVAC Fan Controller",
+      description: "Temperature control, fan speed control, humidity sensing"
+    },
+    %{
+      id: "air_sensor_001",
+      name: "Air Quality Sensor",
+      description: "CO2 measurement, PM2.5 measurement, temperature measurement"
+    }
+  ]
+
+  @default_models_by_id Enum.into(@default_device_models, %{}, fn model -> {model.id, model} end)
 
   @device_table_headers [
     "DEVICE_ID",
@@ -33,18 +48,27 @@ defmodule AppWeb.DeviceControlLive.State do
   end
 
   def load_device_models(simulation_id) do
-    case Simulations.get_simulation(simulation_id) do
-      nil ->
-        []
+    existing_models =
+      case Simulations.get_simulation(simulation_id) do
+        nil ->
+          []
 
-      simulation ->
-        simulation.model_quantities
-        |> Map.keys()
-        |> Enum.map(&build_device_model/1)
-    end
+        simulation ->
+          simulation.model_quantities
+          |> Map.keys()
+          |> Enum.filter(&Map.has_key?(@default_models_by_id, &1))
+          |> Enum.map(&build_device_model/1)
+          |> Enum.reject(&is_nil/1)
+      end
+
+    merge_device_models(existing_models)
   end
 
   def initialize_socket(socket, simulation_id, state, device_models, page_size) do
+    running_simulations =
+      load_running_simulations()
+      |> ensure_current_simulation(simulation_id)
+
     total_devices = length(state.device_value_list)
     total_pages = max(1, ceil(total_devices / page_size))
     paginated_list = Enum.take(state.device_value_list, page_size)
@@ -59,6 +83,7 @@ defmodule AppWeb.DeviceControlLive.State do
       show_actions_dropdown: false,
       show_add_devices_modal: false,
       device_models: device_models,
+      running_simulations: running_simulations,
       add_device_quantities: %{},
       device_table_headers: @device_table_headers,
       device_value_map: state.device_value_map,
@@ -122,24 +147,58 @@ defmodule AppWeb.DeviceControlLive.State do
     )
   end
 
+  def update_running_simulations(socket) do
+    running_simulations =
+      load_running_simulations()
+      |> ensure_current_simulation(socket.assigns.simulation_id)
+
+    Phoenix.Component.assign(socket, running_simulations: running_simulations)
+  end
+
+  def load_running_simulations do
+    Simulations.list_simulations()
+    |> Enum.filter(fn simulation ->
+      SimulationManager.simulation_running?(simulation.id)
+    end)
+    |> Enum.map(fn simulation ->
+      %{
+        id: to_string(simulation.id),
+        name: simulation.name || "Simulation #{simulation.id}"
+      }
+    end)
+    |> Enum.sort_by(&String.downcase(&1.name))
+  end
+
   defp build_device_model(model_key) do
-    case model_key do
-      "hvac_fan_001" ->
-        %{
-          id: "hvac_fan_001",
-          name: "HVAC Fan Controller",
-          description: "Temperature control, fan speed control, humidity sensing"
-        }
+    Map.get(@default_models_by_id, model_key, %{id: model_key, name: model_key, description: "Device model"})
+  end
 
-      "air_sensor_001" ->
-        %{
-          id: "air_sensor_001",
-          name: "Air Quality Sensor",
-          description: "CO2 measurement, PM2.5 measurement, temperature measurement"
-        }
+  defp merge_device_models(existing_models) do
+    existing_ids = existing_models |> Enum.map(& &1.id) |> MapSet.new()
 
-      _ ->
-        %{id: model_key, name: model_key, description: "Device model"}
+    defaults_to_add =
+      @default_device_models
+      |> Enum.reject(fn model -> MapSet.member?(existing_ids, model.id) end)
+
+    existing_models ++ defaults_to_add
+  end
+
+  defp ensure_current_simulation(running_simulations, nil), do: running_simulations
+  defp ensure_current_simulation(running_simulations, ""), do: running_simulations
+
+  defp ensure_current_simulation(running_simulations, simulation_id) do
+    simulation_id_str = to_string(simulation_id)
+
+    if Enum.any?(running_simulations, &(&1.id == simulation_id_str)) do
+      running_simulations
+    else
+      case Simulations.get_simulation(simulation_id) do
+        nil -> running_simulations
+        simulation ->
+          [%{id: simulation_id_str, name: simulation.name || "Simulation #{simulation_id_str}"} | running_simulations]
+          |> Enum.uniq_by(& &1.id)
+          |> Enum.sort_by(&String.downcase(&1.name))
+      end
     end
   end
 end

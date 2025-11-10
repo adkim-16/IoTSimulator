@@ -33,5 +33,6 @@ defmodule AppWeb.Router do
 
     live "/simulations", SimulationManagementLive
     live "/simulations/:sim/devices", DeviceControlLive
+    live "/performance", PerformanceLive
   end
 end

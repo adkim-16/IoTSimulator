@@ -56,6 +56,13 @@
           <ul class="nav-links">
             <li><a href="/simulations">Simulations</a></li>
             <li><a href="/devices">Live View</a></li>
+            <li>
+              <%= if assigns[:current_simulation_id] do %>
+                <a href={~p"/performance?sim=#{@current_simulation_id}"}>Performance</a>
+              <% else %>
+                <a href="/performance">Performance</a>
+              <% end %>
+            </li>
           </ul>
         </div>
         <div class="nav-right" style="display: flex; align-items: center; gap: 15px;">
