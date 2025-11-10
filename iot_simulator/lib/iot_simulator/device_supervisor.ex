@@ -14,6 +14,7 @@ defmodule IotSimulator.DeviceSupervisor do
   def start_link(num_devices) when is_integer(num_devices) do
     Supervisor.start_link(__MODULE__, num_devices, name: __MODULE__)
   end
+  #hello
 
   # Initializes the supervisor with child device processes
   @impl true
