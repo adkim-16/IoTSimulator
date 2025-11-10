@@ -20,9 +20,12 @@ defmodule AppWeb.DeviceControlLive.Toolbar do
         </div>
       <% end %>
 
-      <div class="mb-4">
+      <div class="mb-4 flex gap-6">
         <div class="text-white text-lg font-medium">
           Number of Devices: <span class="text-blue-400 font-bold">{@device_count}</span>
+        </div>
+        <div class="text-white text-lg font-medium">
+          CPU Utilization: <span class="text-green-400 font-bold"><%= @cpu_utilization %>%</span>
         </div>
       </div>
     </div>

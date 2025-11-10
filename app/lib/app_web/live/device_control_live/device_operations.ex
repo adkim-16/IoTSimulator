@@ -7,6 +7,7 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
   alias AppBackend.Simulations.{Simulation, SimulationState}
   alias AppBackend.MQTT.Publisher
   alias AppWeb.DeviceControlLive.Pagination
+  alias AppWeb.DeviceControlLive.State, as: LiveState
   require Logger
 
   def add_devices(socket, params) do
@@ -96,6 +97,31 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
                 )
               end
 
+              # Fetch the updated state immediately and update the socket
+              # This ensures the UI reflects the removal immediately
+              # Small delay to ensure the async cast has been processed
+              Process.sleep(5)
+              updated_state = SimulationState.get_state(socket.assigns.simulation_id)
+
+              socket =
+                case updated_state do
+                  {:error, _} ->
+                    # If state fetch fails, just update message and rely on PubSub
+                    Phoenix.Component.assign(socket,
+                      show_actions_dropdown: false,
+                      message: "Removed #{length(selected_devices)} device(s). Devices renumbered."
+                    )
+
+                  state when is_map(state) ->
+                    # Use handle_full_state_update to properly refresh all socket state
+                    socket
+                    |> LiveState.handle_full_state_update(state)
+                    |> Phoenix.Component.assign(
+                      show_actions_dropdown: false,
+                      message: "Removed #{length(selected_devices)} device(s). Devices renumbered."
+                    )
+                end
+
               # Broadcast simulation update
               Phoenix.PubSub.broadcast(
                 AppBackend.PubSub,
@@ -103,10 +129,7 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
                 {:simulation_updated, updated_simulation}
               )
 
-              Phoenix.Component.assign(socket,
-                show_actions_dropdown: false,
-                message: "Removed #{length(selected_devices)} device(s). Devices renumbered."
-              )
+              socket
 
             {:error, changeset} ->
               Phoenix.Component.assign(socket,
@@ -257,11 +280,19 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
   defp parse_add_quantities(device_models, params) do
     device_models
     |> Enum.map(fn model ->
-      quantity_str = params["add_#{model.id}"] || "0"
+      quantity_str =
+        (params["add_#{model.id}"] || "0")
+        |> to_string()
+        |> String.trim()
 
-      case Integer.parse(quantity_str) do
-        {quantity, ""} when quantity > 0 -> {model.id, quantity}
-        _ -> nil
+      case quantity_str do
+        "" -> nil
+        "0" -> nil
+        str ->
+          case Integer.parse(str) do
+            {quantity, _} when quantity > 0 -> {model.id, quantity}
+            _ -> nil
+          end
       end
     end)
     |> Enum.filter(& &1)
@@ -289,7 +320,7 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
           {:ok, updated_simulation} ->
             new_total_count = Simulation.device_count(updated_simulation)
             Publisher.set_device_count(socket.assigns.simulation_id, new_total_count)
-            SimulationState.update_device_count(socket.assigns.simulation_id, new_total_count)
+            SimulationState.update_device_count(socket.assigns.simulation_id, new_total_count, add_quantities)
 
             # Update model_quantities in SimulationState so device types are correct
             SimulationState.update_model_quantities(

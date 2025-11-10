@@ -9,6 +9,7 @@ defmodule AppBackend.Application do
 
   alias AppBackend.Repo
   alias AppBackend.MQTT.ClientSupervisor
+  alias AppBackend.SystemMetrics
   alias AppWeb.{Telemetry, Endpoint}
   alias AppBackend.Simulations.{SimulationRegistry, SimulationSupervisor}
 
@@ -25,6 +26,7 @@ defmodule AppBackend.Application do
       {Registry, keys: :unique, name: SimulationRegistry},
       SimulationSupervisor,
       ClientSupervisor,
+      SystemMetrics,
       Endpoint
     ]
 

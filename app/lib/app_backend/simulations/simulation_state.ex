@@ -49,7 +49,12 @@ defmodule AppBackend.Simulations.SimulationState do
 
   def update_device_count(simulation_id, count) do
     sim_id = normalize_simulation_id(simulation_id)
-    GenServer.cast(via_tuple(sim_id), {:update_device_count, count})
+    GenServer.cast(via_tuple(sim_id), {:update_device_count, count, nil})
+  end
+
+  def update_device_count(simulation_id, count, add_quantities) do
+    sim_id = normalize_simulation_id(simulation_id)
+    GenServer.cast(via_tuple(sim_id), {:update_device_count, count, add_quantities})
   end
 
   def update_model_quantities(simulation_id, model_quantities) do
@@ -230,54 +235,68 @@ defmodule AppBackend.Simulations.SimulationState do
   end
 
   @impl true
-  def handle_cast({:update_device_count, count}, state) do
-    # When device count changes, recreate the device list
+  def handle_cast({:update_device_count, count, add_quantities}, state) do
     model_quantities = state.model_quantities || %{}
+    current_count = state.device_count
 
-    device_value_list =
-      1..count
-      |> Enum.map(fn n ->
-        device_id = to_string(n)
-        # Keep existing device data if it exists, otherwise generate new data
-        Map.get(state.device_value_map, device_id, %{
-          "id" => device_id,
-          "location" => generate_location(n),
-          "status" => generate_status(n),
-          "battery" => generate_battery(n),
-          "frequency" => generate_frequency(n),
-          "type" => get_device_type_for_index(n, model_quantities),
-          "value" => generate_value(n),
-          "last_updated" => DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"),
-          "selected" => false
-        })
-      end)
+    if count > current_count do
+      new_device_ids = (current_count + 1)..count
 
-    device_value_map =
-      device_value_list
-      |> Enum.map(&{&1["id"], &1})
-      |> Enum.into(%{})
+      type_sequence = build_type_sequence(add_quantities)
 
-    new_state = %{
-      state
-      | device_count: count,
-        device_value_map: device_value_map,
-        device_value_list: device_value_list,
-        last_updated: DateTime.utc_now()
-    }
+      new_devices =
+        Enum.with_index(new_device_ids, fn n, idx ->
+          device_id = to_string(n)
+          device_type =
+            if length(type_sequence) > 0 do
+              Enum.at(type_sequence, idx) || generate_device_type(n)
+            else
+              get_device_type_for_index(n, model_quantities)
+            end
 
-    Phoenix.PubSub.broadcast(
-      AppBackend.PubSub,
-      "simulation_state:#{state.simulation_id}",
-      {:state_updated, new_state}
-    )
+          %{
+            "id" => device_id,
+            "location" => generate_location(n),
+            "status" => generate_status(n),
+            "battery" => generate_battery(n),
+            "frequency" => generate_frequency(n),
+            "type" => device_type,
+            "value" => generate_value(n),
+            "last_updated" => DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"),
+            "selected" => false
+          }
+        end)
 
-    {:noreply, new_state}
+      updated_map =
+        Enum.reduce(new_devices, state.device_value_map, fn device, acc ->
+          Map.put(acc, device["id"], device)
+        end)
+
+      updated_list =
+        state.device_value_list ++ new_devices
+
+      new_state = %{
+        state
+        | device_count: count,
+          device_value_map: updated_map,
+          device_value_list: updated_list,
+          last_updated: DateTime.utc_now()
+      }
+
+      Phoenix.PubSub.broadcast(
+        AppBackend.PubSub,
+        "simulation_state:#{state.simulation_id}",
+        {:state_updated, new_state}
+      )
+
+      {:noreply, new_state}
+    else
+      {:noreply, state}
+    end
   end
 
   @impl true
   def handle_cast({:update_model_quantities, model_quantities}, state) do
-    # Update model_quantities and regenerate device types based on new quantities
-    # Reload from database to get latest model_quantities
     simulation = Simulations.get_simulation(state.simulation_id)
 
     updated_model_quantities =
@@ -286,29 +305,9 @@ defmodule AppBackend.Simulations.SimulationState do
         sim -> sim.model_quantities || model_quantities
       end
 
-    # Update types for existing devices only - don't regenerate devices that don't exist
-    # Use the actual devices in the map, not create from scratch
-    updated_devices =
-      state.device_value_map
-      |> Map.values()
-      |> Enum.sort_by(&safe_string_to_integer(&1["id"]))
-      |> Enum.with_index(1)
-      |> Enum.map(fn {device, index} ->
-        # Update device type based on model_quantities for this index
-        device
-        |> Map.put("type", get_device_type_for_index(index, updated_model_quantities))
-      end)
-
-    updated_map =
-      updated_devices
-      |> Enum.map(&{&1["id"], &1})
-      |> Enum.into(%{})
-
     new_state = %{
       state
       | model_quantities: updated_model_quantities,
-        device_value_map: updated_map,
-        device_value_list: updated_devices,
         last_updated: DateTime.utc_now()
     }
 
@@ -440,7 +439,7 @@ defmodule AppBackend.Simulations.SimulationState do
   def handle_info({:device_count_updated, sim_id, count}, state) do
     if to_string(sim_id) == to_string(state.simulation_id) do
       Logger.info("[SimulationState] Device count updated to #{count}")
-      handle_cast({:update_device_count, count}, state)
+      handle_cast({:update_device_count, count, nil}, state)
     else
       {:noreply, state}
     end
@@ -538,5 +537,15 @@ defmodule AppBackend.Simulations.SimulationState do
 
   defp generate_value(n) do
     "#{20 + rem(n, 60)}"
+  end
+
+  defp build_type_sequence(nil), do: []
+  defp build_type_sequence(add_quantities) when map_size(add_quantities) == 0, do: []
+
+  defp build_type_sequence(add_quantities) do
+    add_quantities
+    |> Enum.flat_map(fn {device_type, count} ->
+      List.duplicate(device_type, count)
+    end)
   end
 end

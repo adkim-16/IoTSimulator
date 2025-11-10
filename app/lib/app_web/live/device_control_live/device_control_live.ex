@@ -6,6 +6,7 @@ defmodule AppWeb.DeviceControlLive do
 
   use AppWeb, :live_view
   alias AppWeb.DeviceControlLive.{Filters, Pagination, DeviceOperations, State}
+  alias AppBackend.SystemMetrics
 
   alias AppWeb.DeviceControlLive.{
     Toolbar,
@@ -18,12 +19,14 @@ defmodule AppWeb.DeviceControlLive do
   require Logger
 
   @page_size 30
+  @cpu_update_interval 2000
 
   @impl true
   def mount(%{"sim" => simulation_id}, _session, socket) do
     if connected?(socket) do
       Phoenix.PubSub.subscribe(AppBackend.PubSub, "simulation_state:#{simulation_id}")
       Logger.info("[DeviceControlLive] Subscribing to simulation_state:#{simulation_id}")
+      schedule_cpu_update()
     end
 
     initial_state = State.load_initial_state(simulation_id)
@@ -31,6 +34,7 @@ defmodule AppWeb.DeviceControlLive do
 
     socket =
       State.initialize_socket(socket, simulation_id, initial_state, device_models, @page_size)
+      |> assign(cpu_utilization: SystemMetrics.get_cpu_utilization())
 
     {:ok, socket}
   end
@@ -81,9 +85,20 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
+  def handle_info(:update_cpu, socket) do
+    cpu_utilization = SystemMetrics.get_cpu_utilization()
+    schedule_cpu_update()
+    {:noreply, assign(socket, cpu_utilization: cpu_utilization)}
+  end
+
+  @impl true
   def handle_info(msg, socket) do
     Logger.debug("[DeviceControlLive] Unhandled message: #{inspect(msg)}")
     {:noreply, socket}
+  end
+
+  defp schedule_cpu_update do
+    Process.send_after(self(), :update_cpu, @cpu_update_interval)
   end
 
   # Event handlers - Pagination
@@ -196,6 +211,7 @@ defmodule AppWeb.DeviceControlLive do
         device_count={@device_count}
         show_actions_dropdown={@show_actions_dropdown}
         message={@message}
+        cpu_utilization={@cpu_utilization}
       />
 
       <FilterModal.render
