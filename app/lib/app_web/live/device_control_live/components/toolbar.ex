@@ -90,13 +90,20 @@ defmodule AppWeb.DeviceControlLive.Toolbar do
         </div>
       </div>
 
-      <div class="flex flex-col items-end gap-2">
+      <div class="flex flex-col items-end gap-3">
         <.link
           navigate={if @current_simulation_id, do: ~p"/performance?sim=#{@current_simulation_id}", else: ~p"/performance"}
           class="bg-yellow-400 hover:bg-yellow-300 text-gray-900 font-semibold px-4 py-2 rounded-md shadow inline-flex items-center gap-2"
         >
           View Performance
         </.link>
+
+        <button
+          phx-click="save_simulation"
+          class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-md transition-colors flex items-center gap-2"
+        >
+          Save Simulation
+        </button>
 
         <div class="relative inline-block" phx-click="stop_propagation">
           <button

@@ -25,6 +25,46 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
     end
   end
 
+  def save_simulation(socket) do
+    simulation_id = socket.assigns.simulation_id
+
+    case Simulations.get_simulation(simulation_id) do
+      nil ->
+        Phoenix.Component.assign(socket, message: "Simulation not found")
+
+      simulation ->
+        current_quantities =
+          socket.assigns.device_value_map
+          |> Map.values()
+          |> Enum.reduce(%{}, fn device, acc ->
+            type = device["type"] || "default"
+            Map.update(acc, type, 1, &(&1 + 1))
+          end)
+
+        case Simulations.update_simulation(simulation.id, %{model_quantities: current_quantities}) do
+          {:ok, updated_simulation} ->
+            SimulationState.update_model_quantities(simulation_id, current_quantities)
+
+            Phoenix.PubSub.broadcast(
+              AppBackend.PubSub,
+              "simulations",
+              {:simulation_updated, updated_simulation}
+            )
+
+            total = Enum.reduce(current_quantities, 0, fn {_type, qty}, acc -> acc + qty end)
+
+            Phoenix.Component.assign(socket,
+              message: "Simulation saved (#{total} device(s))."
+            )
+
+          {:error, changeset} ->
+            Phoenix.Component.assign(socket,
+              message: "Failed to save simulation: #{inspect(changeset.errors)}"
+            )
+        end
+    end
+  end
+
   def remove_selected_devices(socket) do
     # Get selected devices from the original device_value_map (not filtered all_devices)
     # This ensures we're removing from the actual source of truth

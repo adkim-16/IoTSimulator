@@ -104,17 +104,7 @@ defmodule AppBackend.Simulations.SimulationState do
     device_value_list =
       1..device_count
       |> Enum.map(fn n ->
-        %{
-          "id" => to_string(n),
-          "location" => generate_location(n),
-          "status" => generate_status(n),
-          "battery" => generate_battery(n),
-          "frequency" => generate_frequency(n),
-          "type" => get_device_type_for_index(n, model_quantities),
-          "value" => generate_value(n),
-          "last_updated" => DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"),
-          "selected" => false
-        }
+        build_metadata_device(n, get_device_type_for_index(n, model_quantities))
       end)
 
     device_value_map =
@@ -246,25 +236,14 @@ defmodule AppBackend.Simulations.SimulationState do
 
       new_devices =
         Enum.with_index(new_device_ids, fn n, idx ->
-          device_id = to_string(n)
           device_type =
             if length(type_sequence) > 0 do
               Enum.at(type_sequence, idx) || generate_device_type(n)
             else
-              get_device_type_for_index(n, model_quantities)
+              get_device_type_for_index(n, state.model_quantities || %{})
             end
 
-          %{
-            "id" => device_id,
-            "location" => generate_location(n),
-            "status" => generate_status(n),
-            "battery" => generate_battery(n),
-            "frequency" => generate_frequency(n),
-            "type" => device_type,
-            "value" => generate_value(n),
-            "last_updated" => DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"),
-            "selected" => false
-          }
+          build_metadata_device(n, device_type)
         end)
 
       updated_map =
@@ -547,5 +526,19 @@ defmodule AppBackend.Simulations.SimulationState do
     |> Enum.flat_map(fn {device_type, count} ->
       List.duplicate(device_type, count)
     end)
+  end
+
+  defp build_metadata_device(id, device_type) do
+    %{
+      "id" => to_string(id),
+      "location" => generate_location(id),
+      "status" => generate_status(id),
+      "battery" => generate_battery(id),
+      "frequency" => generate_frequency(id),
+      "type" => device_type,
+      "value" => "",
+      "last_updated" => "",
+      "selected" => false
+    }
   end
 end

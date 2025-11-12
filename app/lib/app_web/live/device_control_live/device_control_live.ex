@@ -259,6 +259,11 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
+  def handle_event("save_simulation", _params, socket) do
+    {:noreply, DeviceOperations.save_simulation(socket)}
+  end
+
+  @impl true
   def render(assigns) do
     ~H"""
     <div id="device-control-page" phx-hook="PageVisibility" phx-click="close_dropdown">
