@@ -2,6 +2,8 @@ defmodule AppBackend.Simulations.SimulationState do
   use GenServer
   require Logger
 
+  alias AppBackend.Repo
+  alias AppBackend.Devices.DeviceModel
   alias AppBackend.Simulations
   alias AppBackend.Simulations.{Simulation, SimulationRegistry}
 
@@ -9,6 +11,19 @@ defmodule AppBackend.Simulations.SimulationState do
   Manages persistent state for a single simulation.
   One GenServer per running simulation.
   """
+
+  @default_device_profiles %{
+    "hvac_fan_001" => %{
+      frequency_range: 12..35,
+      unit: "units",
+      battery_range: 45..90
+    },
+    "air_sensor_001" => %{
+      frequency_range: 10..30,
+      unit: "units",
+      battery_range: 35..95
+    }
+  }
 
   # Client API
 
@@ -88,6 +103,8 @@ defmodule AppBackend.Simulations.SimulationState do
     # Load initial state from DB
     simulation = Simulations.get_simulation(simulation_id)
 
+    device_models = load_device_models()
+
     device_count =
       case simulation do
         nil -> 0
@@ -104,8 +121,11 @@ defmodule AppBackend.Simulations.SimulationState do
     device_value_list =
       1..device_count
       |> Enum.map(fn n ->
-        build_metadata_device(n, get_device_type_for_index(n, model_quantities))
+        device_type = get_device_type_for_index(n, model_quantities)
+        build_metadata_device(n, device_type, device_models)
       end)
+
+    {device_value_list, value_timers} = schedule_value_updates(device_value_list)
 
     device_value_map =
       device_value_list
@@ -119,6 +139,8 @@ defmodule AppBackend.Simulations.SimulationState do
       device_value_map: device_value_map,
       device_value_list: device_value_list,
       model_quantities: model_quantities,
+      device_models: device_models,
+      value_timers: value_timers,
       last_updated: DateTime.utc_now()
     }
 
@@ -169,26 +191,32 @@ defmodule AppBackend.Simulations.SimulationState do
 
   @impl true
   def handle_cast({:add_devices, devices}, state) do
-    new_devices =
+    base_devices =
       Enum.map(devices, fn device ->
         device
         |> Map.put("id", to_string(device["id"]))
         |> Map.put("selected", false)
-        |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
+        |> Map.put("last_updated", Calendar.strftime(DateTime.utc_now(), "%Y-%m-%d %H:%M:%S"))
       end)
 
+    {scheduled_devices, value_timers} = schedule_value_updates(base_devices, state.value_timers || %{})
+
     updated_map =
-      Enum.reduce(new_devices, state.device_value_map, fn device, acc ->
+      Enum.reduce(scheduled_devices, state.device_value_map, fn device, acc ->
         Map.put(acc, device["id"], device)
       end)
 
-    updated_list = Map.values(updated_map) |> Enum.sort_by(&safe_string_to_integer(&1["id"]))
+    updated_list =
+      updated_map
+      |> Map.values()
+      |> Enum.sort_by(&safe_string_to_integer(&1["id"]))
 
     new_state = %{
       state
       | device_value_map: updated_map,
         device_value_list: updated_list,
         device_count: map_size(updated_map),
+        value_timers: value_timers,
         last_updated: DateTime.utc_now()
     }
 
@@ -206,12 +234,14 @@ defmodule AppBackend.Simulations.SimulationState do
     device_id_str = to_string(device_id)
     updated_map = Map.delete(state.device_value_map, device_id_str)
     updated_list = Map.values(updated_map) |> Enum.sort_by(&safe_string_to_integer(&1["id"]))
+    value_timers = cancel_timer(state.value_timers || %{}, device_id_str)
 
     new_state = %{
       state
       | device_value_map: updated_map,
         device_value_list: updated_list,
         device_count: map_size(updated_map),
+        value_timers: value_timers,
         last_updated: DateTime.utc_now()
     }
 
@@ -234,6 +264,8 @@ defmodule AppBackend.Simulations.SimulationState do
 
       type_sequence = build_type_sequence(add_quantities)
 
+      device_models = state.device_models || load_device_models()
+
       new_devices =
         Enum.with_index(new_device_ids, fn n, idx ->
           device_type =
@@ -243,22 +275,31 @@ defmodule AppBackend.Simulations.SimulationState do
               get_device_type_for_index(n, state.model_quantities || %{})
             end
 
-          build_metadata_device(n, device_type)
+          build_metadata_device(n, device_type, device_models)
         end)
 
+      {scheduled_devices, value_timers} = schedule_value_updates(new_devices, state.value_timers || %{})
+
       updated_map =
-        Enum.reduce(new_devices, state.device_value_map, fn device, acc ->
+        Enum.reduce(scheduled_devices, state.device_value_map, fn device, acc ->
           Map.put(acc, device["id"], device)
         end)
 
       updated_list =
-        state.device_value_list ++ new_devices
+        updated_map
+        |> Map.values()
+        |> Enum.sort_by(&safe_string_to_integer(&1["id"]))
+
+      updated_model_quantities = merge_model_quantities(model_quantities, add_quantities)
 
       new_state = %{
         state
         | device_count: count,
           device_value_map: updated_map,
           device_value_list: updated_list,
+          model_quantities: updated_model_quantities,
+          device_models: device_models,
+          value_timers: value_timers,
           last_updated: DateTime.utc_now()
       }
 
@@ -325,6 +366,12 @@ defmodule AppBackend.Simulations.SimulationState do
       |> Map.values()
       |> Enum.sort_by(&safe_string_to_integer(&1["id"]))
 
+    # Cancel existing timers since IDs will change
+    Enum.each(state.value_timers || %{}, fn
+      {_id, {ref, _}} when is_reference(ref) -> Process.cancel_timer(ref)
+      _ -> :ok
+    end)
+
     # Renumber devices sequentially starting from 1
     # If no devices remaining, create empty state
     {renumbered_devices, renumbered_map, new_count} =
@@ -344,13 +391,15 @@ defmodule AppBackend.Simulations.SimulationState do
           end)
 
         # Rebuild the device map with new IDs
-        renumbered_map =
-          renumbered_devices
-          |> Enum.map(&{&1["id"], &1})
-          |> Enum.into(%{})
-
-        {renumbered_devices, renumbered_map, length(renumbered_devices)}
+        {renumbered_devices, %{}, length(renumbered_devices)}
       end
+
+    {renumbered_devices, value_timers} = schedule_value_updates(renumbered_devices, %{})
+
+    renumbered_map =
+      renumbered_devices
+      |> Enum.map(&{&1["id"], &1})
+      |> Enum.into(%{})
 
     Logger.info("[SimulationState] Final count: #{new_count} devices")
 
@@ -359,6 +408,7 @@ defmodule AppBackend.Simulations.SimulationState do
       | device_count: new_count,
         device_value_map: renumbered_map,
         device_value_list: renumbered_devices,
+        value_timers: value_timers,
         last_updated: DateTime.utc_now()
     }
 
@@ -369,6 +419,54 @@ defmodule AppBackend.Simulations.SimulationState do
     )
 
     {:noreply, new_state}
+  end
+
+  @impl true
+  def handle_info({:emit_value, device_id, seconds}, state) do
+    device_id_str = to_string(device_id)
+
+    case Map.get(state.device_value_map, device_id_str) do
+      nil ->
+        {:noreply, state}
+
+      device ->
+        value = random_value_for_type(Map.get(device, "device_type"))
+
+        updated_device =
+          device
+          |> Map.put("value", value)
+          |> Map.put("last_updated", Calendar.strftime(DateTime.utc_now(), "%Y-%m-%d %H:%M:%S"))
+
+        updated_map = Map.put(state.device_value_map, device_id_str, updated_device)
+
+        updated_list =
+          Enum.map(state.device_value_list, fn
+            %{"id" => ^device_id_str} -> updated_device
+            other -> other
+          end)
+
+        ref = Process.send_after(self(), {:emit_value, device_id_str, seconds}, seconds * 1_000)
+
+        value_timers =
+          (state.value_timers || %{})
+          |> Map.put(device_id_str, {ref, seconds})
+
+        Phoenix.PubSub.broadcast(
+          AppBackend.PubSub,
+          "simulation_state:#{state.simulation_id}",
+          {:device_updated, device_id_str, updated_device}
+        )
+
+        new_state = %{
+          state
+          | device_value_map: updated_map,
+            device_value_list: updated_list,
+            value_timers: value_timers,
+            last_updated: DateTime.utc_now()
+        }
+
+        {:noreply, new_state}
+    end
   end
 
   # Handle device updates from MQTT (via PubSub)
@@ -461,19 +559,11 @@ defmodule AppBackend.Simulations.SimulationState do
     Enum.at(locations, rem(n - 1, length(locations)))
   end
 
-  defp generate_status(n) do
-    case rem(n, 2) do
-      0 -> "🌐 Online"
-      _ -> "🔴 Offline"
-    end
-  end
-
-  defp generate_battery(n) do
-    "#{rem(n, 100)}%"
-  end
-
-  defp generate_frequency(n) do
-    "#{50 + rem(n, 30)}Hz"
+  defp generate_status do
+    Enum.random([
+      "🌐 Online",
+      "🔴 Offline"
+    ])
   end
 
   defp generate_device_type(n) do
@@ -514,8 +604,12 @@ defmodule AppBackend.Simulations.SimulationState do
     end
   end
 
-  defp generate_value(n) do
-    "#{20 + rem(n, 60)}"
+  defp merge_model_quantities(model_quantities, nil), do: model_quantities || %{}
+
+  defp merge_model_quantities(model_quantities, add_quantities) do
+    Enum.reduce(add_quantities, model_quantities || %{}, fn {device_type, qty}, acc ->
+      Map.update(acc, device_type, qty, &(&1 + qty))
+    end)
   end
 
   defp build_type_sequence(nil), do: []
@@ -528,17 +622,227 @@ defmodule AppBackend.Simulations.SimulationState do
     end)
   end
 
-  defp build_metadata_device(id, device_type) do
+  defp build_metadata_device(id, device_type, device_models) do
+    profile = Map.get(device_models, device_type, default_profile(device_type))
+    frequency_seconds = pick_frequency_seconds(profile)
+    status = generate_status()
+
     %{
       "id" => to_string(id),
       "location" => generate_location(id),
-      "status" => generate_status(id),
-      "battery" => generate_battery(id),
-      "frequency" => generate_frequency(id),
-      "type" => device_type,
+      "status" => status,
+      "battery" => generate_battery(profile),
+      "frequency" => "every #{frequency_seconds}s",
+      "frequency_seconds" => frequency_seconds,
+      "type" => format_type_label(device_type),
+      "device_type" => device_type,
       "value" => "",
-      "last_updated" => "",
+      "unit" => profile[:unit] || "units",
+      "last_updated" => Calendar.strftime(DateTime.utc_now(), "%Y-%m-%d %H:%M:%S"),
       "selected" => false
     }
+  end
+
+  defp schedule_value_updates(devices, timers \\ %{}) do
+    {devices_acc, timers_acc} =
+      Enum.reduce(devices, {[], timers}, fn device, {acc_devices, acc_timers} ->
+        {updated_timers, updated_device} = schedule_device_timer(device, acc_timers)
+        {[updated_device | acc_devices], updated_timers}
+      end)
+
+    {Enum.reverse(devices_acc), timers_acc}
+  end
+
+  defp schedule_device_timer(device, timers) do
+    {seconds, device} = ensure_frequency_seconds(device)
+
+    timers =
+      case Map.get(timers, device["id"]) do
+        {ref, _} when is_reference(ref) ->
+          Process.cancel_timer(ref)
+          Map.delete(timers, device["id"])
+
+        _ ->
+          timers
+      end
+
+    ref = Process.send_after(self(), {:emit_value, device["id"], seconds}, seconds * 1_000)
+    {Map.put(timers, device["id"], {ref, seconds}), Map.put(device, "frequency_seconds", seconds)}
+  end
+
+  defp ensure_frequency_seconds(device) do
+    case Map.get(device, "frequency_seconds") do
+      seconds when is_integer(seconds) and seconds > 0 ->
+        {clamp_frequency(seconds), device}
+
+      _ ->
+        seconds =
+          device
+          |> Map.get("frequency")
+          |> parse_frequency_seconds()
+
+        {seconds, Map.put(device, "frequency_seconds", seconds)}
+    end
+  end
+
+  defp parse_frequency_seconds(frequency) when is_binary(frequency) do
+    case Regex.run(~r/(\d+)/, frequency) do
+      [_, digits] ->
+        digits
+        |> String.to_integer()
+        |> clamp_frequency()
+
+      _ ->
+        Enum.random(10..40)
+    end
+  end
+
+  defp parse_frequency_seconds(_), do: Enum.random(10..40)
+
+  defp cancel_timer(timers, device_id) do
+    case Map.pop(timers, device_id) do
+      {nil, rest} ->
+        rest
+
+      {{ref, _}, rest} ->
+        Process.cancel_timer(ref)
+        rest
+    end
+  end
+
+  defp pick_frequency_seconds(%{frequency_range: %Range{} = range}) do
+    range
+    |> Enum.random()
+    |> clamp_frequency()
+  end
+
+  defp pick_frequency_seconds(%{frequency: freq}) when is_integer(freq) and freq > 0 do
+    clamp_frequency(freq)
+  end
+
+  defp pick_frequency_seconds(_), do: Enum.random(10..40)
+
+  defp build_frequency_range(min_val, max_val) do
+    min_c = clamp_frequency(min_val)
+    max_c = clamp_frequency(max_val)
+
+    if min_c > max_c do
+      min_c..min_c
+    else
+      min_c..max_c
+    end
+  end
+
+  defp clamp_frequency(value) when is_integer(value) do
+    value
+    |> max(10)
+    |> min(40)
+  end
+
+  defp clamp_frequency(value) do
+    value
+    |> trunc()
+    |> clamp_frequency()
+  end
+
+  defp random_value_for_type("air_sensor_001") do
+    10.0 + :rand.uniform() * 90.0
+    |> Float.round(1)
+    |> :erlang.float_to_binary(decimals: 1)
+  end
+
+  defp random_value_for_type("hvac_fan_001") do
+    30.0 + :rand.uniform() * 50.0
+    |> Float.round(1)
+    |> :erlang.float_to_binary(decimals: 1)
+  end
+
+  defp random_value_for_type(_type) do
+    15.0 + :rand.uniform() * 85.0
+    |> Float.round(1)
+    |> :erlang.float_to_binary(decimals: 1)
+  end
+
+  defp load_device_models do
+    DeviceModel
+    |> Repo.all()
+    |> Enum.reduce(@default_device_profiles, fn model, acc ->
+      Map.put(acc, model.model_key, profile_from_model(model, acc))
+    end)
+  rescue
+    _ ->
+      @default_device_profiles
+  end
+
+  defp profile_from_model(%DeviceModel{} = model, acc) do
+    fallback = Map.get(acc, model.model_key, %{frequency: nil, unit: "units", battery_range: 30..95})
+    capabilities = model.capabilities || %{}
+
+    frequency =
+      cond do
+        is_integer(model.default_frequency) and model.default_frequency > 0 ->
+          model.default_frequency
+
+        true ->
+          fallback[:frequency]
+      end
+
+    frequency_range =
+      case capabilities["frequency_range"] do
+        %{"min" => min, "max" => max}
+        when is_number(min) and is_number(max) and trunc(max) > trunc(min) ->
+          build_frequency_range(trunc(min), trunc(max))
+
+        _ when is_integer(frequency) and frequency > 0 ->
+          jitter = max(1, trunc(Float.ceil(frequency * 0.25)))
+          min_val = clamp_frequency(frequency - jitter)
+          max_val = clamp_frequency(frequency + jitter)
+          build_frequency_range(min_val, max_val)
+
+        _ ->
+          fallback[:frequency_range] || 10..40
+      end
+
+    unit =
+      case capabilities["unit"] do
+        unit when is_binary(unit) and unit != "" -> unit
+        _ -> fallback[:unit] || "units"
+      end
+
+    battery_range =
+      case capabilities["battery_range"] do
+        %{"min" => min, "max" => max}
+        when is_number(min) and is_number(max) and trunc(max) > trunc(min) ->
+          trunc(min)..trunc(max)
+
+        _ ->
+          fallback[:battery_range] || 30..95
+      end
+
+    %{
+      frequency: frequency,
+      frequency_range: frequency_range,
+      unit: unit,
+      battery_range: battery_range
+    }
+  end
+
+  defp default_profile(device_type) do
+    Map.get(@default_device_profiles, device_type, %{frequency_range: 10..40, unit: "units", battery_range: 30..95})
+  end
+
+  defp generate_battery(%{battery_range: %Range{} = range}) do
+    "#{Enum.random(range)}%"
+  end
+
+  defp generate_battery(_), do: "#{Enum.random(35..95)}%"
+
+  defp format_type_label(nil), do: "unknown"
+
+  defp format_type_label(device_type) do
+    device_type
+    |> String.split("_")
+    |> Enum.take(2)
+    |> Enum.join("_")
   end
 end
