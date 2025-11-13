@@ -38,6 +38,7 @@ defmodule AppWeb.DeviceControlLive do
       State.initialize_socket(socket, simulation_id, initial_state, device_models, @page_size)
       |> assign(
         cpu_utilization: SystemMetrics.get_cpu_utilization(),
+        ram_utilization: SystemMetrics.get_ram_utilization(),
         page_visible: true,
         current_simulation_id: simulation_id
       )
@@ -101,8 +102,9 @@ defmodule AppWeb.DeviceControlLive do
   @impl true
   def handle_info(:update_cpu, socket) do
     cpu_utilization = SystemMetrics.get_cpu_utilization()
+    ram_utilization = SystemMetrics.get_ram_utilization()
     schedule_cpu_update()
-    {:noreply, assign(socket, cpu_utilization: cpu_utilization)}
+    {:noreply, assign(socket, cpu_utilization: cpu_utilization, ram_utilization: ram_utilization)}
   end
 
   @impl true
@@ -274,6 +276,7 @@ defmodule AppWeb.DeviceControlLive do
         show_actions_dropdown={@show_actions_dropdown}
         message={@message}
         cpu_utilization={@cpu_utilization}
+        ram_utilization={@ram_utilization}
         running_simulations={@running_simulations}
         current_simulation_id={@simulation_id}
       />

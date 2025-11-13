@@ -31,6 +31,8 @@ defmodule AppWeb.PerformanceLive do
         drilldown_results: [],
         samples: [],
         latest_value: nil,
+        ram_samples: [],
+        ram_latest_value: nil,
         last_sample_time: nil,
         metric_interval: @metric_interval
       )
@@ -115,16 +117,20 @@ defmodule AppWeb.PerformanceLive do
   def handle_info(:poll_metrics, socket) do
     socket = maybe_schedule_poll(socket)
 
-    value = SystemMetrics.get_cpu_utilization()
+    cpu_value = SystemMetrics.get_cpu_utilization()
+    ram_value = SystemMetrics.get_ram_utilization()
     timestamp = DateTime.utc_now()
 
-    samples = append_sample(socket.assigns.samples, value, timestamp)
+    cpu_samples = append_sample(socket.assigns.samples, cpu_value, timestamp)
+    ram_samples = append_sample(socket.assigns.ram_samples, ram_value, timestamp)
 
     {:noreply,
      socket
      |> assign(
-       samples: samples,
-       latest_value: value,
+       samples: cpu_samples,
+       latest_value: cpu_value,
+       ram_samples: ram_samples,
+       ram_latest_value: ram_value,
        last_sample_time: timestamp
      )}
   end
@@ -253,6 +259,53 @@ defmodule AppWeb.PerformanceLive do
                   <span class="inline-flex items-center gap-1"><span class="inline-block h-2 w-2 rounded-full bg-yellow-400"></span>Warning</span>
                   <span class="inline-flex items-center gap-1"><span class="inline-block h-2 w-2 rounded-full bg-red-400"></span>Critical</span>
                 </div>
+              </div>
+            </div>
+
+            <div class="rounded-lg border border-gray-700 bg-gray-900/60 p-6">
+              <div class="flex justify-between items-center mb-4">
+                <div>
+                  <h2 class="text-xl font-semibold">RAM Utilization</h2>
+                  <p class="text-xs text-gray-400">Percentage of total memory in use</p>
+                </div>
+                <span class="text-sm text-gray-400">
+                  <%= if @ram_latest_value do %>
+                    Latest: <%= Float.round(@ram_latest_value, 1) %>%
+                  <% else %>
+                    Waiting for samples…
+                  <% end %>
+                </span>
+              </div>
+              <div class="h-72 rounded bg-gray-800 border border-gray-700 flex items-center justify-center">
+                <%= if Enum.empty?(@ram_samples) do %>
+                  <span class="text-gray-500 text-sm">Collecting RAM samples…</span>
+                <% else %>
+                  <svg viewBox="0 0 600 240" preserveAspectRatio="none" class="w-full h-full">
+                    <g transform="translate(0,20)">
+                      <rect width="600" height="200" fill="none" stroke="#1f2937" stroke-width="1" />
+                      <%= for tick <- 0..4 do %>
+                        <% percent = 100 - tick * 25 %>
+                        <% y = tick * 50 %>
+                        <line x1="0" x2="600" y1={y} y2={y} stroke="#374151" stroke-width="0.5" stroke-dasharray="4 6" />
+                        <text x="-5" y={y + 4} fill="#9ca3af" font-size="10" text-anchor="end">
+                          <%= percent %>%
+                        </text>
+                      <% end %>
+                      <polyline
+                        fill="none"
+                        stroke="#34d399"
+                        stroke-width="2"
+                        stroke-linejoin="round"
+                        stroke-linecap="round"
+                        points={chart_points(@ram_samples, 600, 200)}
+                      />
+                      <text x="600" y="210" fill="#9ca3af" font-size="10" text-anchor="end">Time (most recent on the right)</text>
+                    </g>
+                  </svg>
+                <% end %>
+              </div>
+              <div class="mt-4 flex flex-wrap items-center gap-4 text-xs text-gray-400">
+                <span>Samples update every <%= @metric_interval / 1_000 %>s.</span>
               </div>
             </div>
 

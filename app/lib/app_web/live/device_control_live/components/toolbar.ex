@@ -42,6 +42,9 @@ defmodule AppWeb.DeviceControlLive.Toolbar do
         <div class="text-white text-lg font-medium">
           CPU Utilization: <span class="text-green-400 font-bold"><%= @cpu_utilization %>%</span>
         </div>
+        <div class="text-white text-lg font-medium">
+          RAM Utilization: <span class="text-emerald-400 font-bold"><%= @ram_utilization %>%</span>
+        </div>
       </div>
     </div>
 

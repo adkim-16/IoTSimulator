@@ -14,12 +14,12 @@ defmodule AppBackend.Simulations.SimulationState do
 
   @default_device_profiles %{
     "hvac_fan_001" => %{
-      frequency_range: 12..35,
+      frequency_range: 10..60,
       unit: "units",
       battery_range: 45..90
     },
     "air_sensor_001" => %{
-      frequency_range: 10..30,
+      frequency_range: 10..60,
       unit: "units",
       battery_range: 35..95
     }
@@ -125,8 +125,6 @@ defmodule AppBackend.Simulations.SimulationState do
         build_metadata_device(n, device_type, device_models)
       end)
 
-    {device_value_list, value_timers} = schedule_value_updates(device_value_list)
-
     device_value_map =
       device_value_list
       |> Enum.map(&{&1["id"], &1})
@@ -140,7 +138,6 @@ defmodule AppBackend.Simulations.SimulationState do
       device_value_list: device_value_list,
       model_quantities: model_quantities,
       device_models: device_models,
-      value_timers: value_timers,
       last_updated: DateTime.utc_now()
     }
 
@@ -191,19 +188,17 @@ defmodule AppBackend.Simulations.SimulationState do
 
   @impl true
   def handle_cast({:add_devices, devices}, state) do
-    base_devices =
-      Enum.map(devices, fn device ->
-        device
-        |> Map.put("id", to_string(device["id"]))
-        |> Map.put("selected", false)
-        |> Map.put("last_updated", Calendar.strftime(DateTime.utc_now(), "%Y-%m-%d %H:%M:%S"))
-      end)
-
-    {scheduled_devices, value_timers} = schedule_value_updates(base_devices, state.value_timers || %{})
-
     updated_map =
-      Enum.reduce(scheduled_devices, state.device_value_map, fn device, acc ->
-        Map.put(acc, device["id"], device)
+      Enum.reduce(devices, state.device_value_map, fn device, acc ->
+        device_id = to_string(device["id"])
+
+        mapped_device =
+          device
+          |> Map.put("id", device_id)
+          |> Map.put("selected", false)
+          |> Map.put("last_updated", Calendar.strftime(DateTime.utc_now(), "%Y-%m-%d %H:%M:%S"))
+
+        Map.put(acc, device_id, mapped_device)
       end)
 
     updated_list =
@@ -216,7 +211,6 @@ defmodule AppBackend.Simulations.SimulationState do
       | device_value_map: updated_map,
         device_value_list: updated_list,
         device_count: map_size(updated_map),
-        value_timers: value_timers,
         last_updated: DateTime.utc_now()
     }
 
@@ -234,14 +228,12 @@ defmodule AppBackend.Simulations.SimulationState do
     device_id_str = to_string(device_id)
     updated_map = Map.delete(state.device_value_map, device_id_str)
     updated_list = Map.values(updated_map) |> Enum.sort_by(&safe_string_to_integer(&1["id"]))
-    value_timers = cancel_timer(state.value_timers || %{}, device_id_str)
 
     new_state = %{
       state
       | device_value_map: updated_map,
         device_value_list: updated_list,
         device_count: map_size(updated_map),
-        value_timers: value_timers,
         last_updated: DateTime.utc_now()
     }
 
@@ -278,10 +270,8 @@ defmodule AppBackend.Simulations.SimulationState do
           build_metadata_device(n, device_type, device_models)
         end)
 
-      {scheduled_devices, value_timers} = schedule_value_updates(new_devices, state.value_timers || %{})
-
       updated_map =
-        Enum.reduce(scheduled_devices, state.device_value_map, fn device, acc ->
+        Enum.reduce(new_devices, state.device_value_map, fn device, acc ->
           Map.put(acc, device["id"], device)
         end)
 
@@ -299,7 +289,6 @@ defmodule AppBackend.Simulations.SimulationState do
           device_value_list: updated_list,
           model_quantities: updated_model_quantities,
           device_models: device_models,
-          value_timers: value_timers,
           last_updated: DateTime.utc_now()
       }
 
@@ -367,11 +356,6 @@ defmodule AppBackend.Simulations.SimulationState do
       |> Enum.sort_by(&safe_string_to_integer(&1["id"]))
 
     # Cancel existing timers since IDs will change
-    Enum.each(state.value_timers || %{}, fn
-      {_id, {ref, _}} when is_reference(ref) -> Process.cancel_timer(ref)
-      _ -> :ok
-    end)
-
     # Renumber devices sequentially starting from 1
     # If no devices remaining, create empty state
     {renumbered_devices, renumbered_map, new_count} =
@@ -391,15 +375,13 @@ defmodule AppBackend.Simulations.SimulationState do
           end)
 
         # Rebuild the device map with new IDs
-        {renumbered_devices, %{}, length(renumbered_devices)}
+        renumbered_map =
+          renumbered_devices
+          |> Enum.map(&{&1["id"], &1})
+          |> Enum.into(%{})
+
+        {renumbered_devices, renumbered_map, length(renumbered_devices)}
       end
-
-    {renumbered_devices, value_timers} = schedule_value_updates(renumbered_devices, %{})
-
-    renumbered_map =
-      renumbered_devices
-      |> Enum.map(&{&1["id"], &1})
-      |> Enum.into(%{})
 
     Logger.info("[SimulationState] Final count: #{new_count} devices")
 
@@ -408,7 +390,6 @@ defmodule AppBackend.Simulations.SimulationState do
       | device_count: new_count,
         device_value_map: renumbered_map,
         device_value_list: renumbered_devices,
-        value_timers: value_timers,
         last_updated: DateTime.utc_now()
     }
 
@@ -419,54 +400,6 @@ defmodule AppBackend.Simulations.SimulationState do
     )
 
     {:noreply, new_state}
-  end
-
-  @impl true
-  def handle_info({:emit_value, device_id, seconds}, state) do
-    device_id_str = to_string(device_id)
-
-    case Map.get(state.device_value_map, device_id_str) do
-      nil ->
-        {:noreply, state}
-
-      device ->
-        value = random_value_for_type(Map.get(device, "device_type"))
-
-        updated_device =
-          device
-          |> Map.put("value", value)
-          |> Map.put("last_updated", Calendar.strftime(DateTime.utc_now(), "%Y-%m-%d %H:%M:%S"))
-
-        updated_map = Map.put(state.device_value_map, device_id_str, updated_device)
-
-        updated_list =
-          Enum.map(state.device_value_list, fn
-            %{"id" => ^device_id_str} -> updated_device
-            other -> other
-          end)
-
-        ref = Process.send_after(self(), {:emit_value, device_id_str, seconds}, seconds * 1_000)
-
-        value_timers =
-          (state.value_timers || %{})
-          |> Map.put(device_id_str, {ref, seconds})
-
-        Phoenix.PubSub.broadcast(
-          AppBackend.PubSub,
-          "simulation_state:#{state.simulation_id}",
-          {:device_updated, device_id_str, updated_device}
-        )
-
-        new_state = %{
-          state
-          | device_value_map: updated_map,
-            device_value_list: updated_list,
-            value_timers: value_timers,
-            last_updated: DateTime.utc_now()
-        }
-
-        {:noreply, new_state}
-    end
   end
 
   # Handle device updates from MQTT (via PubSub)
@@ -624,8 +557,8 @@ defmodule AppBackend.Simulations.SimulationState do
 
   defp build_metadata_device(id, device_type, device_models) do
     profile = Map.get(device_models, device_type, default_profile(device_type))
-    frequency_seconds = pick_frequency_seconds(profile)
     status = generate_status()
+    frequency_seconds = pick_frequency_seconds(profile)
 
     %{
       "id" => to_string(id),
@@ -633,7 +566,6 @@ defmodule AppBackend.Simulations.SimulationState do
       "status" => status,
       "battery" => generate_battery(profile),
       "frequency" => "every #{frequency_seconds}s",
-      "frequency_seconds" => frequency_seconds,
       "type" => format_type_label(device_type),
       "device_type" => device_type,
       "value" => "",
@@ -641,73 +573,6 @@ defmodule AppBackend.Simulations.SimulationState do
       "last_updated" => Calendar.strftime(DateTime.utc_now(), "%Y-%m-%d %H:%M:%S"),
       "selected" => false
     }
-  end
-
-  defp schedule_value_updates(devices, timers \\ %{}) do
-    {devices_acc, timers_acc} =
-      Enum.reduce(devices, {[], timers}, fn device, {acc_devices, acc_timers} ->
-        {updated_timers, updated_device} = schedule_device_timer(device, acc_timers)
-        {[updated_device | acc_devices], updated_timers}
-      end)
-
-    {Enum.reverse(devices_acc), timers_acc}
-  end
-
-  defp schedule_device_timer(device, timers) do
-    {seconds, device} = ensure_frequency_seconds(device)
-
-    timers =
-      case Map.get(timers, device["id"]) do
-        {ref, _} when is_reference(ref) ->
-          Process.cancel_timer(ref)
-          Map.delete(timers, device["id"])
-
-        _ ->
-          timers
-      end
-
-    ref = Process.send_after(self(), {:emit_value, device["id"], seconds}, seconds * 1_000)
-    {Map.put(timers, device["id"], {ref, seconds}), Map.put(device, "frequency_seconds", seconds)}
-  end
-
-  defp ensure_frequency_seconds(device) do
-    case Map.get(device, "frequency_seconds") do
-      seconds when is_integer(seconds) and seconds > 0 ->
-        {clamp_frequency(seconds), device}
-
-      _ ->
-        seconds =
-          device
-          |> Map.get("frequency")
-          |> parse_frequency_seconds()
-
-        {seconds, Map.put(device, "frequency_seconds", seconds)}
-    end
-  end
-
-  defp parse_frequency_seconds(frequency) when is_binary(frequency) do
-    case Regex.run(~r/(\d+)/, frequency) do
-      [_, digits] ->
-        digits
-        |> String.to_integer()
-        |> clamp_frequency()
-
-      _ ->
-        Enum.random(10..40)
-    end
-  end
-
-  defp parse_frequency_seconds(_), do: Enum.random(10..40)
-
-  defp cancel_timer(timers, device_id) do
-    case Map.pop(timers, device_id) do
-      {nil, rest} ->
-        rest
-
-      {{ref, _}, rest} ->
-        Process.cancel_timer(ref)
-        rest
-    end
   end
 
   defp pick_frequency_seconds(%{frequency_range: %Range{} = range}) do
@@ -736,31 +601,13 @@ defmodule AppBackend.Simulations.SimulationState do
   defp clamp_frequency(value) when is_integer(value) do
     value
     |> max(10)
-    |> min(40)
+    |> min(60)
   end
 
   defp clamp_frequency(value) do
     value
     |> trunc()
     |> clamp_frequency()
-  end
-
-  defp random_value_for_type("air_sensor_001") do
-    10.0 + :rand.uniform() * 90.0
-    |> Float.round(1)
-    |> :erlang.float_to_binary(decimals: 1)
-  end
-
-  defp random_value_for_type("hvac_fan_001") do
-    30.0 + :rand.uniform() * 50.0
-    |> Float.round(1)
-    |> :erlang.float_to_binary(decimals: 1)
-  end
-
-  defp random_value_for_type(_type) do
-    15.0 + :rand.uniform() * 85.0
-    |> Float.round(1)
-    |> :erlang.float_to_binary(decimals: 1)
   end
 
   defp load_device_models do
@@ -800,7 +647,7 @@ defmodule AppBackend.Simulations.SimulationState do
           build_frequency_range(min_val, max_val)
 
         _ ->
-          fallback[:frequency_range] || 10..40
+          fallback[:frequency_range] || 10..60
       end
 
     unit =
@@ -828,7 +675,7 @@ defmodule AppBackend.Simulations.SimulationState do
   end
 
   defp default_profile(device_type) do
-    Map.get(@default_device_profiles, device_type, %{frequency_range: 10..40, unit: "units", battery_range: 30..95})
+    Map.get(@default_device_profiles, device_type, %{frequency_range: 10..60, unit: "units", battery_range: 30..95})
   end
 
   defp generate_battery(%{battery_range: %Range{} = range}) do
