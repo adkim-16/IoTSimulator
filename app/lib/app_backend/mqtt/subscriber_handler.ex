@@ -63,7 +63,7 @@ defmodule AppBackend.MQTT.SubscriberHandler do
         _ ->
           %{
             "id" => "unknown",
-            "value" => payload,
+            "value" => "",
             "timestamp" => System.system_time(:millisecond)
           }
       end
@@ -124,11 +124,15 @@ defmodule AppBackend.MQTT.SubscriberHandler do
   # Helper to ensure device entry has proper format
   defp ensure_device_entry_format(map) do
     id = map["id"] || map[:id] || "unknown"
-    value = map["value"] || map[:value] || "unknown"
+    # Value should be empty string if not provided, not "unknown"
+    value = case map["value"] || map[:value] do
+      nil -> ""
+      v -> to_string(v)
+    end
 
     %{
       "id" => to_string(id),
-      "value" => to_string(value),
+      "value" => value,
       "timestamp" => System.system_time(:millisecond)
     }
     |> Map.merge(map)

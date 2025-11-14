@@ -27,7 +27,8 @@ defmodule IotSimulator.MQTT.Subscriber do
         handler: {SubscriberHandler, []},
         subscriptions: [
           {TopicManager.simulation_data_topic(), 0},
-          {TopicManager.simulation_config_topic(), 1}
+          {TopicManager.simulation_config_topic(), 1},
+          {TopicManager.device_metadata_topic_pattern(), 1}
         ]
       )
 

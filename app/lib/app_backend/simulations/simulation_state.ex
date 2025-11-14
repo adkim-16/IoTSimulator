@@ -6,6 +6,7 @@ defmodule AppBackend.Simulations.SimulationState do
   alias AppBackend.Devices.DeviceModel
   alias AppBackend.Simulations
   alias AppBackend.Simulations.{Simulation, SimulationRegistry}
+  alias AppBackend.MQTT.Publisher
 
   @moduledoc """
   Manages persistent state for a single simulation.
@@ -129,6 +130,13 @@ defmodule AppBackend.Simulations.SimulationState do
       device_value_list
       |> Enum.map(&{&1["id"], &1})
       |> Enum.into(%{})
+
+    # Send device metadata and device count to IoT simulator via MQTT
+    # set_device_count will automatically send metadata if provided
+    if device_count > 0 do
+      Publisher.set_device_count(simulation_id, device_count, device_value_list)
+      Logger.info("[SimulationState] Sent metadata and device count (#{device_count}) to IoT simulator")
+    end
 
     state = %{
       simulation_id: simulation_id,
@@ -282,6 +290,10 @@ defmodule AppBackend.Simulations.SimulationState do
 
       updated_model_quantities = merge_model_quantities(model_quantities, add_quantities)
 
+      # Send metadata for new devices to IoT simulator via MQTT
+      Publisher.send_devices_metadata(state.simulation_id, new_devices)
+      Logger.info("[SimulationState] Sent metadata for #{length(new_devices)} new devices to IoT simulator")
+
       new_state = %{
         state
         | device_count: count,
@@ -385,21 +397,48 @@ defmodule AppBackend.Simulations.SimulationState do
 
     Logger.info("[SimulationState] Final count: #{new_count} devices")
 
-    new_state = %{
-      state
-      | device_count: new_count,
-        device_value_map: renumbered_map,
-        device_value_list: renumbered_devices,
-        last_updated: DateTime.utc_now()
-    }
+    # Notify IoT simulator of the new device count
+    Publisher.set_device_count(state.simulation_id, new_count)
 
-    Phoenix.PubSub.broadcast(
-      AppBackend.PubSub,
-      "simulation_state:#{state.simulation_id}",
-      {:state_updated, new_state}
-    )
+    # If devices were renumbered, preserve their metadata (already done in renumbered_devices)
+    if new_count > 0 do
+      # Metadata (status, battery, frequency) is already preserved in renumbered_devices
+      # Just need to send updated IDs to IoT simulator
+      Publisher.send_devices_metadata(state.simulation_id, renumbered_devices)
 
-    {:noreply, new_state}
+      new_state = %{
+        state
+        | device_count: new_count,
+          device_value_map: renumbered_map,
+          device_value_list: renumbered_devices,
+          last_updated: DateTime.utc_now()
+      }
+
+      Phoenix.PubSub.broadcast(
+        AppBackend.PubSub,
+        "simulation_state:#{state.simulation_id}",
+        {:state_updated, new_state}
+      )
+
+      {:noreply, new_state}
+    else
+      # All devices removed - clear everything
+      new_state = %{
+        state
+        | device_count: 0,
+          device_value_map: %{},
+          device_value_list: [],
+          last_updated: DateTime.utc_now()
+      }
+
+      Phoenix.PubSub.broadcast(
+        AppBackend.PubSub,
+        "simulation_state:#{state.simulation_id}",
+        {:state_updated, new_state}
+      )
+
+      {:noreply, new_state}
+    end
   end
 
   # Handle device updates from MQTT (via PubSub)
@@ -409,20 +448,36 @@ defmodule AppBackend.Simulations.SimulationState do
 
     Logger.debug("[SimulationState] Received device update for device #{device_id}")
 
+    existing_device = Map.get(state.device_value_map, device_id, %{"id" => device_id})
+
+    # Check if this is a metadata event or a value-only update
+    entry_str = Enum.map(entry, fn {k, v} -> {to_string(k), v} end) |> Enum.into(%{})
+
+    is_metadata_event = entry_str["event"] == "device_metadata"
+
+    # Metadata fields (status, battery, frequency, location) are HARDCODED - never change after initial set
+    # Only VALUE field should change during simulation
     updated_device =
-      Map.merge(
-        Map.get(state.device_value_map, device_id, %{"id" => device_id}),
-        entry
-        |> Enum.map(fn {k, v} -> {to_string(k), v} end)
-        |> Enum.into(%{})
-        # Ensure ID is always a string
+      if is_metadata_event do
+        # Metadata event from IoT simulator: IGNORE it - we already have hardcoded values
+        # This prevents IoT simulator from overwriting our hardcoded metadata
+        # Only update timestamp, keep all existing metadata fields unchanged
+        existing_device
         |> Map.put("id", device_id)
         |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
-        |> Map.put(
-          "selected",
-          Map.get(state.device_value_map, device_id, %{}) |> Map.get("selected", false)
-        )
-      )
+        |> Map.put("selected", Map.get(existing_device, "selected", false))
+        # DO NOT merge entry_str - ignore metadata from IoT simulator
+      else
+        # Value-only update: ONLY update value field - preserve ALL metadata fields exactly as they are
+        value = if entry_str["value"] || entry_str[:value], do: to_string(entry_str["value"] || entry_str[:value]), else: Map.get(existing_device, "value", "")
+
+        # DO NOT touch any metadata fields (status, battery, frequency, location, type) - only update value and timestamp
+        existing_device
+        |> Map.put("value", value)
+        |> Map.put("id", device_id)
+        |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
+        # Keep ALL other fields exactly as they are - never change status, battery, frequency
+      end
 
     updated_map = Map.put(state.device_value_map, device_id, updated_device)
     updated_list = Map.values(updated_map) |> Enum.sort_by(&safe_string_to_integer(&1["id"]))
@@ -493,6 +548,7 @@ defmodule AppBackend.Simulations.SimulationState do
   end
 
   defp generate_status do
+    # Randomly generate status - will be hardcoded and never change
     Enum.random([
       "🌐 Online",
       "🔴 Offline"
@@ -555,59 +611,72 @@ defmodule AppBackend.Simulations.SimulationState do
     end)
   end
 
+  # Fixed frequency options: 5s, 10s, 30s, 1m (60s), 5m (300s)
+  @frequency_options [5, 10, 30, 60, 300]
+
   defp build_metadata_device(id, device_type, device_models) do
     profile = Map.get(device_models, device_type, default_profile(device_type))
-    status = generate_status()
-    frequency_seconds = pick_frequency_seconds(profile)
 
+    # Generate initial random values immediately
+    # Battery: from DeviceModel range
+    # Frequency: from fixed options (5s, 10s, 30s, 1m, 5m)
+    battery_range = Map.get(profile, :battery_range, 1..100)
+
+    # Generate random battery from range and frequency from fixed options
+    battery_percent = Enum.random(battery_range)
+    frequency_seconds = Enum.random(@frequency_options)
+
+    # Format frequency
+    frequency_str = format_frequency_display(frequency_seconds)
+    battery_str = "#{battery_percent}%"
+
+    # Build device metadata with initial values populated immediately
     %{
       "id" => to_string(id),
       "location" => generate_location(id),
-      "status" => status,
-      "battery" => generate_battery(profile),
-      "frequency" => format_frequency(frequency_seconds),
+      "status" => generate_status(),
+      "battery" => battery_str,  # Generated immediately, never changes
+      "frequency" => frequency_str,  # Generated immediately, never changes
       "type" => format_type_label(device_type),
       "device_type" => device_type,
       "value" => "",
       "unit" => profile[:unit] || "units",
+      "battery_range" => range_to_map(battery_range),
       "last_updated" => Calendar.strftime(DateTime.utc_now(), "%Y-%m-%d %H:%M:%S"),
       "selected" => false
     }
   end
 
-  defp pick_frequency_seconds(%{frequency_range: %Range{} = range}) do
-    range
-    |> Enum.random()
-    |> clamp_frequency()
+  # Helper to format frequency for display
+  defp format_frequency_display(seconds) when seconds == 300 do
+    "every 5 min"
   end
-
-  defp pick_frequency_seconds(%{frequency: freq}) when is_integer(freq) and freq > 0 do
-    clamp_frequency(freq)
+  defp format_frequency_display(seconds) when seconds == 60 do
+    "every 1 min"
   end
+  defp format_frequency_display(seconds) when is_integer(seconds) do
+    "every #{seconds}s"
+  end
+  defp format_frequency_display(_), do: "every 30s"
 
-  defp pick_frequency_seconds(_), do: Enum.random(10..60)
+  # Helper to convert Range to map for JSON serialization
+  defp range_to_map(%Range{first: first, last: last}) do
+    %{"min" => first, "max" => last}
+  end
+  defp range_to_map(first..last) when is_integer(first) and is_integer(last) do
+    %{"min" => first, "max" => last}
+  end
+  defp range_to_map(_), do: %{"min" => 10, "max" => 60}
 
   defp build_frequency_range(min_val, max_val) do
-    min_c = clamp_frequency(min_val)
-    max_c = clamp_frequency(max_val)
+    min_c = trunc(min_val) |> max(10) |> min(60)
+    max_c = trunc(max_val) |> max(10) |> min(60)
 
     if min_c > max_c do
       min_c..min_c
     else
       min_c..max_c
     end
-  end
-
-  defp clamp_frequency(value) when is_integer(value) do
-    value
-    |> max(10)
-    |> min(60)
-  end
-
-  defp clamp_frequency(value) do
-    value
-    |> trunc()
-    |> clamp_frequency()
   end
 
   defp load_device_models do
@@ -640,13 +709,9 @@ defmodule AppBackend.Simulations.SimulationState do
         when is_number(min) and is_number(max) and trunc(max) > trunc(min) ->
           build_frequency_range(trunc(min), trunc(max))
 
-        _ when is_integer(frequency) and frequency > 0 ->
-          jitter = max(1, trunc(Float.ceil(frequency * 0.25)))
-          min_val = clamp_frequency(frequency - jitter)
-          max_val = clamp_frequency(frequency + jitter)
-          build_frequency_range(min_val, max_val)
-
         _ ->
+          # Always use fallback range (10..60) for uniform distribution
+          # Don't use jitter calculation as it creates narrow ranges
           fallback[:frequency_range] || 10..60
       end
 
@@ -678,12 +743,6 @@ defmodule AppBackend.Simulations.SimulationState do
     Map.get(@default_device_profiles, device_type, %{frequency_range: 10..60, unit: "units", battery_range: 1..100})
   end
 
-  defp generate_battery(%{battery_range: %Range{} = range}) do
-    "#{Enum.random(range)}%"
-  end
-
-  defp generate_battery(_), do: "#{Enum.random(1..100)}%"
-
   defp format_type_label(nil), do: "unknown"
 
   defp format_type_label(device_type) do
@@ -692,14 +751,4 @@ defmodule AppBackend.Simulations.SimulationState do
     |> Enum.take(2)
     |> Enum.join("_")
   end
-
-  defp format_frequency(seconds) when seconds == 60 do
-    "every 1 min"
-  end
-
-  defp format_frequency(seconds) when is_integer(seconds) do
-    "every #{seconds}s"
-  end
-
-  defp format_frequency(_), do: "every 30s"
 end

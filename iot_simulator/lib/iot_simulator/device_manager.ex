@@ -8,6 +8,7 @@ defmodule IotSimulator.DeviceManager do
   require Logger
 
   alias IotSimulator.Device
+  alias IotSimulator.MQTT.DeviceAttributes
 
   @doc """
   Starts the DeviceManager GenServer
@@ -24,7 +25,8 @@ defmodule IotSimulator.DeviceManager do
      %{
        device_count: 0,
        next_device_id: 1,
-       devices: %{}
+       devices: %{},
+       device_metadata: %{}  # Store device metadata received from Phoenix
      }}
   end
 
@@ -49,6 +51,13 @@ defmodule IotSimulator.DeviceManager do
     GenServer.call(__MODULE__, :device_status)
   end
 
+  @doc """
+  Store device metadata received from Phoenix backend
+  """
+  def set_device_metadata(device_id, metadata) do
+    GenServer.cast(__MODULE__, {:set_device_metadata, device_id, metadata})
+  end
+
   # Handles setting device count, starting/stopping devices as needed
   @impl true
   def handle_call({:set_device_count, count}, _from, state) do
@@ -57,10 +66,10 @@ defmodule IotSimulator.DeviceManager do
       GenServer.stop(pid)
     end)
 
-    # Start new devices
+    # Start new devices with stored metadata
     new_devices =
       if count > 0 do
-        start_devices(1, count, %{})
+        start_devices(1, count, %{}, state.device_metadata || %{})
       else
         %{}
       end
@@ -99,15 +108,57 @@ defmodule IotSimulator.DeviceManager do
     {:reply, device_info, state}
   end
 
+  # Handles storing device metadata
+  @impl true
+  def handle_cast({:set_device_metadata, device_id, metadata}, state) do
+    device_id_str = to_string(device_id)
+    updated_metadata = Map.put(state.device_metadata || %{}, device_id_str, metadata)
+
+    new_state = %{state | device_metadata: updated_metadata}
+    Logger.info("Stored metadata for device #{device_id_str}")
+
+    {:noreply, new_state}
+  end
+
   # Starts devices with IDs from start_id to end_id, preserving existing devices
-  defp start_devices(start_id, end_id, existing_devices \\ %{}) when start_id <= end_id do
+  defp start_devices(start_id, end_id, existing_devices \\ %{}, device_metadata \\ %{}) when start_id <= end_id do
     Enum.reduce(start_id..end_id, existing_devices, fn id, acc ->
-      case Device.start_link(id) do
+      device_id_str = to_string(id)
+      metadata = Map.get(device_metadata, device_id_str)
+
+      # Generate random values using DeviceAttributes with ranges from metadata
+      {location, status, battery, frequency_seconds} =
+        if metadata do
+          {
+            metadata["location"] || DeviceAttributes.generate_location(),
+            metadata["status"] || DeviceAttributes.generate_status(),
+            DeviceAttributes.generate_battery(metadata["battery_range"]),
+            DeviceAttributes.generate_frequency(metadata["frequency_range"])
+          }
+        else
+          {
+            DeviceAttributes.generate_location(),
+            DeviceAttributes.generate_status(),
+            DeviceAttributes.generate_battery(nil),
+            DeviceAttributes.generate_frequency(nil)
+          }
+        end
+
+      # Format battery as string with % and frequency as integer seconds
+      battery_str = "#{battery}%"
+
+      case Device.start_link(id, %{
+        location: location,
+        status: status,
+        battery: battery_str,
+        frequency: frequency_seconds,
+        device_type: metadata && metadata["device_type"] || "sensor_node"
+      }) do
         {:ok, pid} ->
           device_info = %{
             last_seen: DateTime.utc_now(),
-            device_type: Enum.random(["sensor_node", "gateway", "actuator"]),
-            location: generate_location()
+            device_type: metadata && metadata["device_type"] || "sensor_node",
+            location: location
           }
 
           Map.put(acc, id, {pid, device_info})
@@ -120,22 +171,5 @@ defmodule IotSimulator.DeviceManager do
   end
 
   # Base case for starting devices when start_id > end_id
-  defp start_devices(_, _, existing_devices), do: existing_devices
-
-  # Generates a random location for a device
-  defp generate_location do
-    locations = [
-      "Building A - Floor 1",
-      "Building A - Floor 2",
-      "Building A - Floor 3",
-      "Building B - Lab 101",
-      "Building B - Lab 102",
-      "Building B - Lab 103",
-      "Outdoor - Parking Lot",
-      "Outdoor - Garden",
-      "Outdoor - Rooftop"
-    ]
-
-    Enum.random(locations)
-  end
+  defp start_devices(_, _, existing_devices, _), do: existing_devices
 end

@@ -98,6 +98,24 @@ defmodule IotSimulator.MQTT.SubscriberHandler do
     {:ok, state}
   end
 
+  # Handles device metadata messages from Phoenix backend
+  @impl true
+  def handle_message(["simulations", _sim_id, "devices", device_id, "metadata"], payload, state) do
+    Logger.info("[Device Metadata] Received metadata for device #{device_id}: #{payload}")
+
+    case Jason.decode(payload) do
+      {:ok, metadata} ->
+        # Store device metadata in DeviceManager for use when creating devices
+        IotSimulator.DeviceManager.set_device_metadata(device_id, metadata)
+        Logger.info("Stored metadata for device #{device_id}")
+
+      {:error, reason} ->
+        Logger.error("Failed to parse device metadata: #{inspect(reason)}")
+    end
+
+    {:ok, state}
+  end
+
   # Ignores all other messages
   @impl true
   def handle_message(_topic, _payload, state) do
