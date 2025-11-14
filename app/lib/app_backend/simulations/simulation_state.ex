@@ -16,12 +16,12 @@ defmodule AppBackend.Simulations.SimulationState do
     "hvac_fan_001" => %{
       frequency_range: 10..60,
       unit: "units",
-      battery_range: 45..90
+      battery_range: 1..100
     },
     "air_sensor_001" => %{
       frequency_range: 10..60,
       unit: "units",
-      battery_range: 35..95
+      battery_range: 1..100
     }
   }
 
@@ -622,7 +622,7 @@ defmodule AppBackend.Simulations.SimulationState do
   end
 
   defp profile_from_model(%DeviceModel{} = model, acc) do
-    fallback = Map.get(acc, model.model_key, %{frequency: nil, unit: "units", battery_range: 30..95})
+    fallback = Map.get(acc, model.model_key, %{frequency: nil, unit: "units", battery_range: 1..100})
     capabilities = model.capabilities || %{}
 
     frequency =
@@ -663,7 +663,7 @@ defmodule AppBackend.Simulations.SimulationState do
           trunc(min)..trunc(max)
 
         _ ->
-          fallback[:battery_range] || 30..95
+          fallback[:battery_range] || 1..100
       end
 
     %{
@@ -675,14 +675,14 @@ defmodule AppBackend.Simulations.SimulationState do
   end
 
   defp default_profile(device_type) do
-    Map.get(@default_device_profiles, device_type, %{frequency_range: 10..60, unit: "units", battery_range: 30..95})
+    Map.get(@default_device_profiles, device_type, %{frequency_range: 10..60, unit: "units", battery_range: 1..100})
   end
 
   defp generate_battery(%{battery_range: %Range{} = range}) do
     "#{Enum.random(range)}%"
   end
 
-  defp generate_battery(_), do: "#{Enum.random(35..95)}%"
+  defp generate_battery(_), do: "#{Enum.random(1..100)}%"
 
   defp format_type_label(nil), do: "unknown"
 
