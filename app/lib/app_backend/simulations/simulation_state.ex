@@ -565,7 +565,7 @@ defmodule AppBackend.Simulations.SimulationState do
       "location" => generate_location(id),
       "status" => status,
       "battery" => generate_battery(profile),
-      "frequency" => "every #{frequency_seconds}s",
+      "frequency" => format_frequency(frequency_seconds),
       "type" => format_type_label(device_type),
       "device_type" => device_type,
       "value" => "",
@@ -585,7 +585,7 @@ defmodule AppBackend.Simulations.SimulationState do
     clamp_frequency(freq)
   end
 
-  defp pick_frequency_seconds(_), do: Enum.random(10..40)
+  defp pick_frequency_seconds(_), do: Enum.random(10..60)
 
   defp build_frequency_range(min_val, max_val) do
     min_c = clamp_frequency(min_val)
@@ -692,4 +692,14 @@ defmodule AppBackend.Simulations.SimulationState do
     |> Enum.take(2)
     |> Enum.join("_")
   end
+
+  defp format_frequency(seconds) when seconds == 60 do
+    "every 1 min"
+  end
+
+  defp format_frequency(seconds) when is_integer(seconds) do
+    "every #{seconds}s"
+  end
+
+  defp format_frequency(_), do: "every 30s"
 end
