@@ -126,26 +126,48 @@ defmodule IotSimulator.DeviceManager do
       device_id_str = to_string(id)
       metadata = Map.get(device_metadata, device_id_str)
 
-      # Generate random values using DeviceAttributes with ranges from metadata
-      {location, status, battery, frequency_seconds} =
+      # Use metadata from Phoenix if available, otherwise generate randomly
+      {location, status, battery_str, frequency_seconds} =
         if metadata do
+          # Phoenix sends actual values - use them directly
+          # Parse battery from "XX%" format if needed, otherwise use as-is
+          battery_value =
+            case metadata["battery"] do
+              battery when is_binary(battery) ->
+                # Extract number from "XX%" or use as-is
+                String.replace(battery, "%", "")
+              _ ->
+                # Fallback: generate from range if Phoenix didn't send value
+                to_string(DeviceAttributes.generate_battery(metadata["battery_range"]))
+            end
+
+          # Parse frequency from "every Xs" or "every X min" format
+          frequency_value =
+            case metadata["frequency"] do
+              freq when is_binary(freq) ->
+                # Parse frequency string to seconds (e.g., "every 30s" -> 30, "every 1 min" -> 60)
+                parse_frequency_to_seconds(freq)
+              _ ->
+                # Fallback: generate from range if Phoenix didn't send value
+                DeviceAttributes.generate_frequency(metadata["frequency_range"])
+            end
+
           {
             metadata["location"] || DeviceAttributes.generate_location(),
             metadata["status"] || DeviceAttributes.generate_status(),
-            DeviceAttributes.generate_battery(metadata["battery_range"]),
-            DeviceAttributes.generate_frequency(metadata["frequency_range"])
+            "#{battery_value}%",
+            frequency_value
           }
         else
+          # No metadata from Phoenix - generate everything randomly
+          battery = DeviceAttributes.generate_battery(nil)
           {
             DeviceAttributes.generate_location(),
             DeviceAttributes.generate_status(),
-            DeviceAttributes.generate_battery(nil),
+            "#{battery}%",
             DeviceAttributes.generate_frequency(nil)
           }
         end
-
-      # Format battery as string with % and frequency as integer seconds
-      battery_str = "#{battery}%"
 
       case Device.start_link(id, %{
         location: location,
@@ -172,4 +194,23 @@ defmodule IotSimulator.DeviceManager do
 
   # Base case for starting devices when start_id > end_id
   defp start_devices(_, _, existing_devices, _), do: existing_devices
+
+  # Helper to parse frequency string to seconds
+  # Examples: "every 30s" -> 30, "every 1 min" -> 60, "every 5 min" -> 300
+  defp parse_frequency_to_seconds(nil), do: 30
+  defp parse_frequency_to_seconds("every 5 min"), do: 300
+  defp parse_frequency_to_seconds("every 1 min"), do: 60
+  defp parse_frequency_to_seconds(freq) when is_binary(freq) do
+    # Try to match "every Xs" pattern
+    case Regex.run(~r/every (\d+)s/, freq) do
+      [_, seconds_str] ->
+        case Integer.parse(seconds_str) do
+          {seconds, _} -> seconds
+          :error -> 30
+        end
+      _ -> 30  # Default fallback
+    end
+  end
+  defp parse_frequency_to_seconds(seconds) when is_integer(seconds), do: seconds
+  defp parse_frequency_to_seconds(_), do: 30
 end

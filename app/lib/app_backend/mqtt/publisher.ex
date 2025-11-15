@@ -87,7 +87,8 @@ defmodule AppBackend.MQTT.Publisher do
     device_id = device_metadata["id"] || device_metadata[:id]
     topic = TopicManager.device_metadata_topic(sim_id, device_id)
 
-    # Send DeviceModel capabilities (ranges) for IoT simulator to use for random generation
+    # Send all metadata including actual values (not just ranges)
+    # Phoenix generates everything, IoT Simulator uses what Phoenix sends
     payload =
       Jason.encode!(%{
         event: "device_initialized",
@@ -96,6 +97,8 @@ defmodule AppBackend.MQTT.Publisher do
         device_type: device_metadata["device_type"] || device_metadata[:device_type] || "",
         location: device_metadata["location"] || device_metadata[:location] || "",
         status: device_metadata["status"] || device_metadata[:status] || "🌐 Online",
+        battery: device_metadata["battery"] || device_metadata[:battery] || "",  # Send actual battery value
+        frequency: device_metadata["frequency"] || device_metadata[:frequency] || "",  # Send actual frequency value
         battery_range: device_metadata["battery_range"] || device_metadata[:battery_range] || %{"min" => 1, "max" => 100},
         unit: device_metadata["unit"] || device_metadata[:unit] || "units",
         timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
