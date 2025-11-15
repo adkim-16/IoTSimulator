@@ -31,6 +31,8 @@ defmodule AppWeb.DeviceControlLive do
       schedule_cpu_update()
     end
 
+    # Always load fresh state from SimulationState GenServer when mounting
+    # This ensures we get the latest values when navigating back to the page
     initial_state = State.load_initial_state(simulation_id)
     device_models = State.load_device_models(simulation_id)
 
@@ -43,6 +45,7 @@ defmodule AppWeb.DeviceControlLive do
         current_simulation_id: simulation_id
       )
 
+    Logger.info("[DeviceControlLive] Mounted with #{length(initial_state.device_value_list)} devices")
     {:ok, socket}
   end
 
@@ -240,20 +243,30 @@ defmodule AppWeb.DeviceControlLive do
 
     socket =
       if visible do
-        # Page became visible, refresh state and resume updates
-        latest_state = SimulationState.get_state(socket.assigns.simulation_id)
+        # Page became visible, refresh state from SimulationState GenServer to get latest values
+        latest_state_result = SimulationState.get_state(socket.assigns.simulation_id)
 
-        case latest_state do
-          {:ok, state} ->
+        case latest_state_result do
+          state when is_map(state) ->
+            # Got state map directly - refresh from it
             socket
             |> State.handle_full_state_update(state)
-            |> assign(cpu_utilization: SystemMetrics.get_cpu_utilization())
+            |> assign(cpu_utilization: SystemMetrics.get_cpu_utilization(), ram_utilization: SystemMetrics.get_ram_utilization())
+
+          {:error, _} ->
+            # State not found, try loading initial state
+            initial_state = State.load_initial_state(socket.assigns.simulation_id)
+            socket
+            |> State.handle_full_state_update(initial_state)
+            |> assign(cpu_utilization: SystemMetrics.get_cpu_utilization(), ram_utilization: SystemMetrics.get_ram_utilization())
 
           _ ->
+            # Unknown format, keep current state
             socket
+            |> assign(cpu_utilization: SystemMetrics.get_cpu_utilization(), ram_utilization: SystemMetrics.get_ram_utilization())
         end
       else
-        # Page became hidden, just update the flag
+        # Page became hidden, just update the flag (don't process updates while hidden)
         socket
       end
 

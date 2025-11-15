@@ -104,23 +104,19 @@ defmodule AppWeb.DeviceControlLive.State do
   end
 
   def update_single_device(socket, device_id, updated_device) do
+    # Update the full device map first - this is the source of truth
     updated_map = Map.put(socket.assigns.device_value_map, device_id, updated_device)
 
-    updated_list =
-      Enum.map(socket.assigns.device_value_list, fn device ->
+    # Update the full all_devices list to keep it in sync with the map
+    updated_all_devices =
+      Enum.map(socket.assigns.all_devices, fn device ->
         if device["id"] == device_id, do: updated_device, else: device
       end)
 
-    Phoenix.Component.assign(socket,
-      device_value_map: updated_map,
-      device_value_list: updated_list
-    )
-  end
-
-  def handle_full_state_update(socket, new_state) do
+    # Apply filters to get filtered list
     filtered_devices =
       Filters.apply_filters(
-        new_state.device_value_list,
+        updated_all_devices,
         socket.assigns.search_term,
         socket.assigns.search_type,
         socket.assigns.status_filter,
@@ -128,17 +124,48 @@ defmodule AppWeb.DeviceControlLive.State do
         socket.assigns.location_filter
       )
 
+    # Repaginate from the filtered list (preserving current page)
+    paginated_list =
+      Pagination.paginate_list(filtered_devices, socket.assigns.current_page, socket.assigns.page_size)
+
+    # Update all state - map, all_devices, filtered list, and paginated list
+    Phoenix.Component.assign(socket,
+      device_value_map: updated_map,
+      all_devices: updated_all_devices,
+      device_value_list: paginated_list,
+      original_device_value_map: updated_map
+    )
+  end
+
+  def handle_full_state_update(socket, new_state) do
+    # Get the full device list from new_state (before filtering)
+    all_devices_list = new_state.device_value_list || []
+
+    # Apply filters to get filtered list
+    filtered_devices =
+      Filters.apply_filters(
+        all_devices_list,
+        socket.assigns.search_term,
+        socket.assigns.search_type,
+        socket.assigns.status_filter,
+        socket.assigns.type_filter,
+        socket.assigns.location_filter
+      )
+
+    # Calculate pagination
     total_devices = length(filtered_devices)
     total_pages = max(1, ceil(total_devices / socket.assigns.page_size))
     current_page = min(socket.assigns.current_page, total_pages)
 
+    # Paginate from filtered list
     paginated_list =
       Pagination.paginate_list(filtered_devices, current_page, socket.assigns.page_size)
 
+    # Update all state - map, all_devices (full list before filtering), filtered list, and paginated list
     Phoenix.Component.assign(socket,
       device_value_map: new_state.device_value_map,
-      device_value_list: paginated_list,
-      all_devices: filtered_devices,
+      all_devices: all_devices_list,  # Full list before filtering (source of truth)
+      device_value_list: paginated_list,  # Paginated filtered list
       original_device_value_map: new_state.device_value_map,
       device_count: new_state.device_count,
       total_pages: total_pages,
