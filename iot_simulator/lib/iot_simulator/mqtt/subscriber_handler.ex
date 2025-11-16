@@ -24,7 +24,16 @@ defmodule IotSimulator.MQTT.SubscriberHandler do
       {:ok, %{"command" => "set_device_count", "count" => count} = data} ->
         # Extract device_types list from payload (if provided) - these are in order from Phoenix
         device_types = Map.get(data, "device_types", nil)
-        Logger.info("[Control Config] Setting device count to: #{count} for simulation #{simulation_id} with device types (#{if device_types, do: length(device_types), else: 0}): #{inspect(device_types)}")
+
+        # Extract per-device emit frequencies (seconds) in order, if provided
+        device_frequencies = Map.get(data, "device_frequencies", nil)
+
+        Logger.info(
+          "[Control Config] Setting device count to: #{count} for simulation #{simulation_id} " <>
+            "with device types (#{if device_types, do: length(device_types), else: 0}) " <>
+            "and device frequencies (#{if device_frequencies, do: length(device_frequencies), else: 0}) " <>
+            "- types: #{inspect(device_types)}, frequencies: #{inspect(device_frequencies)}"
+        )
 
         # Set SIMULATION_ID environment variable for this simulation so DeviceManager and Device know which simulation
         # This allows DeviceManager to use the correct sim_id when creating devices
@@ -32,7 +41,7 @@ defmodule IotSimulator.MQTT.SubscriberHandler do
         System.put_env("SIMULATION_ID", simulation_id)
         Logger.info("[Control Config] Set SIMULATION_ID to: #{simulation_id} (was: #{old_sim_id || "nil"})")
 
-        IotSimulator.DeviceManager.set_device_count(count, device_types)
+        IotSimulator.DeviceManager.set_device_count(count, device_types, device_frequencies)
 
         payload =
           Jason.encode!(%{

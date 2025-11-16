@@ -656,6 +656,7 @@ defmodule AppBackend.Simulations.SimulationState do
     battery_range = Map.get(profile, :battery_range, 1..100)
 
     # Generate random battery from range and frequency from fixed options
+    # NOTE: frequency_seconds is the true emit interval (in seconds) that IoT Simulator should use
     battery_percent = Enum.random(battery_range)
     frequency_seconds = Enum.random(@frequency_options)
 
@@ -669,7 +670,8 @@ defmodule AppBackend.Simulations.SimulationState do
       "location" => generate_location(id),
       "status" => generate_status(),
       "battery" => battery_str,  # Generated immediately, never changes
-      "frequency" => frequency_str,  # Generated immediately, never changes
+      "frequency" => frequency_str,  # Display string, e.g., "every 10s"
+      "frequency_seconds" => frequency_seconds,  # Numeric emit interval used by IoT Simulator
       "type" => format_type_label(device_type),
       "device_type" => device_type,
       "value" => "",

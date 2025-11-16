@@ -56,6 +56,20 @@ defmodule AppBackend.MQTT.Publisher do
         []
       end
 
+    # Extract per-device emit frequencies (seconds) in order, if available
+    device_frequencies =
+      if device_metadata && is_list(device_metadata) && length(device_metadata) > 0 do
+        device_metadata
+        |> Enum.map(fn device ->
+          case device["frequency_seconds"] || device[:frequency_seconds] do
+            freq when is_integer(freq) and freq > 0 -> freq
+            _ -> nil
+          end
+        end)
+      else
+        []
+      end
+
     payload =
       %{
         command: "set_device_count",
@@ -63,10 +77,11 @@ defmodule AppBackend.MQTT.Publisher do
         timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
       }
       |> maybe_add_device_types(device_types)
+      |> maybe_add_device_frequencies(device_frequencies)
       |> Jason.encode!()
 
     Logger.info(
-      "Published set_device_count=#{count} with device_types (#{length(device_types)}): #{inspect(device_types)} to #{topic}"
+      "Published set_device_count=#{count} with device_types (#{length(device_types)}) and device_frequencies (#{length(device_frequencies)}): #{inspect(device_types)} / #{inspect(device_frequencies)} to #{topic}"
     )
 
     publish(topic, payload, retain: true)
@@ -77,6 +92,14 @@ defmodule AppBackend.MQTT.Publisher do
     Map.put(payload, "device_types", device_types)
   end
   defp maybe_add_device_types(payload, _), do: payload
+
+  # Helper to optionally add device_frequencies to payload if not empty
+  defp maybe_add_device_frequencies(payload, device_frequencies)
+       when is_list(device_frequencies) and length(device_frequencies) > 0 do
+    Map.put(payload, "device_frequencies", device_frequencies)
+  end
+
+  defp maybe_add_device_frequencies(payload, _), do: payload
 
   @doc """
   Requests the current device count for a simulation by publishing to its config topic

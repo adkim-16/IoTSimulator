@@ -33,11 +33,14 @@ defmodule IotSimulator.DeviceManager do
 
   @doc """
   Set total number of devices (removes all and adds new ones).
-  Optionally accepts device_types list to specify device type for each device in order.
-  IoT Simulator will generate all metadata itself but use provided device types in order.
+
+  - `device_types` is an ordered list specifying the device type for each device.
+  - `device_frequencies` is an ordered list specifying the emit frequency (in seconds) for each device.
+
+  If frequencies are not provided for some devices, a random frequency will be generated.
   """
-  def set_device_count(count, device_types \\ nil) when count >= 0 do
-    GenServer.call(__MODULE__, {:set_device_count, count, device_types})
+  def set_device_count(count, device_types \\ nil, device_frequencies \\ nil) when count >= 0 do
+    GenServer.call(__MODULE__, {:set_device_count, count, device_types, device_frequencies})
   end
 
   @doc """
@@ -56,7 +59,7 @@ defmodule IotSimulator.DeviceManager do
 
   # Handles setting device count, starting/stopping devices as needed
   @impl true
-  def handle_call({:set_device_count, count, device_types}, _from, state) do
+  def handle_call({:set_device_count, count, device_types, device_frequencies}, _from, state) do
     current_count = state.device_count
     existing_devices = state.devices
 
@@ -75,9 +78,26 @@ defmodule IotSimulator.DeviceManager do
             nil
           end
 
+        # Extract device_frequencies for NEW devices only (skip existing ones)
+        # device_frequencies list from Phoenix contains ALL devices, aligned with device_types
+        new_device_frequencies =
+          if device_frequencies && length(device_frequencies) > current_count do
+            Enum.slice(device_frequencies, current_count, count - current_count)
+          else
+            nil
+          end
+
         # Start only NEW devices (from current_count + 1 to count)
         # Pass existing_devices to preserve them
-        new_devices = start_devices(current_count + 1, count, existing_devices, state, new_device_types)
+        new_devices =
+          start_devices(
+            current_count + 1,
+            count,
+            existing_devices,
+            state,
+            new_device_types,
+            new_device_frequencies
+          )
 
         new_state = %{
           state
@@ -144,7 +164,7 @@ defmodule IotSimulator.DeviceManager do
   # Backward compatibility: handle call without device_types
   @impl true
   def handle_call({:set_device_count, count}, _from, state) do
-    handle_call({:set_device_count, count, nil}, nil, state)
+    handle_call({:set_device_count, count, nil, nil}, nil, state)
   end
 
   # Handles retrieving current device count
@@ -173,8 +193,17 @@ defmodule IotSimulator.DeviceManager do
   # Starts devices with IDs from start_id to end_id, preserving existing devices
   # IoT Simulator generates ALL metadata itself - no fallbacks to Phoenix
   # device_types is a list of device types for NEW devices only (e.g., ["air_sensor_001", "hvac_fan_001", ...])
+  # device_frequencies is a list of emit frequencies (in seconds) for NEW devices only
   # existing_devices are preserved and not restarted
-  defp start_devices(start_id, end_id, existing_devices \\ %{}, state \\ %{}, device_types \\ []) when start_id <= end_id do
+  defp start_devices(
+         start_id,
+         end_id,
+         existing_devices \\ %{},
+         state \\ %{},
+         device_types \\ [],
+         device_frequencies \\ []
+       )
+       when start_id <= end_id do
     Enum.reduce(start_id..end_id, existing_devices, fn id, acc ->
       # Check if device already exists - if so, preserve it (don't restart)
       if Map.has_key?(acc, id) do
@@ -184,6 +213,7 @@ defmodule IotSimulator.DeviceManager do
         # Get device_type from device_types list in order (based on NEW device index)
         # For NEW devices: start_id -> device_types[0], start_id+1 -> device_types[1], etc.
         device_type_index = id - start_id
+
         device_type =
           if device_types && length(device_types) > device_type_index do
             Enum.at(device_types, device_type_index)
@@ -192,11 +222,28 @@ defmodule IotSimulator.DeviceManager do
             DeviceAttributes.generate_device_type()
           end
 
+        # Get frequency from device_frequencies list (seconds) if provided, otherwise generate randomly
+        frequency_seconds =
+          if device_frequencies && length(device_frequencies) > device_type_index do
+            case Enum.at(device_frequencies, device_type_index) do
+              freq when is_integer(freq) and freq > 0 ->
+                freq
+
+              other ->
+                Logger.warning(
+                  "[DeviceManager] Invalid frequency #{inspect(other)} for device #{id}, falling back to random"
+                )
+
+                DeviceAttributes.generate_frequency()
+            end
+          else
+            DeviceAttributes.generate_frequency()
+          end
+
       # IoT Simulator generates ALL metadata itself - NO fallbacks to Phoenix
       location = DeviceAttributes.generate_location()
       status = DeviceAttributes.generate_status()
       battery_percent = DeviceAttributes.generate_battery()
-      frequency_seconds = DeviceAttributes.generate_frequency()
 
       # Build device_info for Device.start_link
       # NOTE: sim_id needs to come from the incoming MQTT message, not from state
