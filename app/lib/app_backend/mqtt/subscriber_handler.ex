@@ -90,6 +90,49 @@ defmodule AppBackend.MQTT.SubscriberHandler do
     {:ok, state}
   end
 
+  # Handles device metadata from IoT Simulator (Ellie's approach)
+  # Topic: simulations/{sim_id}/devices/{device_id}/metadata
+  @impl true
+  def handle_message(["simulations", simulation_id, "devices", device_id, "metadata"], payload, state) do
+    Logger.info("[MQTT Subscriber] Device metadata from simulation_#{simulation_id}, device_#{device_id}: #{payload}")
+
+    entry =
+      case Jason.decode(payload) do
+        {:ok, map} when is_map(map) ->
+          # Convert all keys to strings and ensure proper format
+          Enum.map(map, fn {k, v} -> {to_string(k), v} end)
+          |> Enum.into(%{})
+          |> Map.put("simulation_id", simulation_id)
+          |> Map.put("id", device_id)
+
+        _ ->
+          %{
+            "id" => device_id,
+            "simulation_id" => simulation_id,
+            "event" => "device_metadata",
+            "location" => "",
+            "status" => "",
+            "battery" => "",
+            "frequency" => "",
+            "device_type" => "",
+            "unit" => ""
+          }
+      end
+
+    Logger.info(
+      "[MQTT Subscriber] Broadcasting device metadata for simulation_#{simulation_id}, device_#{device_id}: #{inspect(entry)}"
+    )
+
+    # Broadcast as device_value_append to device_updates topic (SimulationState subscribes to this)
+    Phoenix.PubSub.broadcast(
+      AppBackend.PubSub,
+      "device_updates:#{simulation_id}",
+      {:device_value_append, entry}
+    )
+
+    {:ok, state}
+  end
+
   # Fallback handler for other topics
   @impl true
   def handle_message(topic, payload, state) do

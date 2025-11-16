@@ -20,21 +20,24 @@ defmodule IotSimulator.DeviceManager do
   # Initializes the DeviceManager state
   @impl true
   def init(_) do
+    # DeviceManager can handle multiple simulations, so don't set sim_id in state
+    # Each device will have its own sim_id from device_info
     # Start with 0 devices, let MQTT control the count
     {:ok,
      %{
        device_count: 0,
        next_device_id: 1,
-       devices: %{},
-       device_metadata: %{}  # Store device metadata received from Phoenix
+       devices: %{}
      }}
   end
 
   @doc """
-  Set total number of devices (removes all and adds new ones)
+  Set total number of devices (removes all and adds new ones).
+  Optionally accepts device_types list to specify device type for each device in order.
+  IoT Simulator will generate all metadata itself but use provided device types in order.
   """
-  def set_device_count(count) when count >= 0 do
-    GenServer.call(__MODULE__, {:set_device_count, count})
+  def set_device_count(count, device_types \\ nil) when count >= 0 do
+    GenServer.call(__MODULE__, {:set_device_count, count, device_types})
   end
 
   @doc """
@@ -51,38 +54,97 @@ defmodule IotSimulator.DeviceManager do
     GenServer.call(__MODULE__, :device_status)
   end
 
-  @doc """
-  Store device metadata received from Phoenix backend
-  """
-  def set_device_metadata(device_id, metadata) do
-    GenServer.cast(__MODULE__, {:set_device_metadata, device_id, metadata})
-  end
-
   # Handles setting device count, starting/stopping devices as needed
   @impl true
+  def handle_call({:set_device_count, count, device_types}, _from, state) do
+    current_count = state.device_count
+    existing_devices = state.devices
+
+    cond do
+      # Adding devices: Only start NEW devices, preserve existing ones
+      count > current_count ->
+        Logger.info("[DeviceManager] Adding #{count - current_count} new devices (total: #{count}). Preserving #{current_count} existing devices.")
+
+        # Extract device_types for NEW devices only (skip existing ones)
+        # device_types list from Phoenix contains ALL devices, so we need to slice it starting from current_count
+        new_device_types =
+          if device_types && length(device_types) > current_count do
+            # Take only the device_types for NEW devices (starting from index current_count)
+            Enum.slice(device_types, current_count, count - current_count)
+          else
+            nil
+          end
+
+        # Start only NEW devices (from current_count + 1 to count)
+        # Pass existing_devices to preserve them
+        new_devices = start_devices(current_count + 1, count, existing_devices, state, new_device_types)
+
+        new_state = %{
+          state
+          | device_count: count,
+            next_device_id: count + 1,
+            devices: new_devices
+        }
+
+        Logger.info("[DeviceManager] Added #{count - current_count} new devices. Total devices: #{count}")
+        {:reply, :ok, new_state}
+
+      # Removing devices: Stop devices above the new count
+      count < current_count ->
+        Logger.info("[DeviceManager] Removing #{current_count - count} devices (total: #{count})")
+
+        # Stop devices with IDs > count
+        devices_to_remove =
+          existing_devices
+          |> Enum.filter(fn {id, _} -> id > count end)
+
+        Enum.each(devices_to_remove, fn {_id, {pid, _info}} ->
+          GenServer.stop(pid)
+        end)
+
+        # Keep only devices with IDs <= count
+        remaining_devices =
+          existing_devices
+          |> Enum.filter(fn {id, _} -> id <= count end)
+          |> Enum.into(%{})
+
+        new_state = %{
+          state
+          | device_count: count,
+            next_device_id: count + 1,
+            devices: remaining_devices
+        }
+
+        Logger.info("[DeviceManager] Removed #{current_count - count} devices. Remaining devices: #{count}")
+        {:reply, :ok, new_state}
+
+      # Count unchanged: Do nothing, preserve existing devices
+      count == current_count ->
+        Logger.info("[DeviceManager] Device count unchanged: #{count}. No devices to add/remove.")
+        {:reply, :ok, state}
+
+      # Setting count to 0: Stop all devices
+      count == 0 ->
+        Logger.info("[DeviceManager] Stopping all devices")
+        Enum.each(existing_devices, fn {_id, {pid, _info}} ->
+          GenServer.stop(pid)
+        end)
+
+        new_state = %{
+          state
+          | device_count: 0,
+            next_device_id: 1,
+            devices: %{}
+        }
+
+        {:reply, :ok, new_state}
+    end
+  end
+
+  # Backward compatibility: handle call without device_types
+  @impl true
   def handle_call({:set_device_count, count}, _from, state) do
-    # Remove all existing devices
-    Enum.each(state.devices, fn {_id, {pid, _info}} ->
-      GenServer.stop(pid)
-    end)
-
-    # Start new devices with stored metadata
-    new_devices =
-      if count > 0 do
-        start_devices(1, count, %{}, state.device_metadata || %{})
-      else
-        %{}
-      end
-
-    new_state = %{
-      state
-      | device_count: count,
-        next_device_id: count + 1,
-        devices: new_devices
-    }
-
-    Logger.info("Set device count to #{count}")
-    {:reply, :ok, new_state}
+    handle_call({:set_device_count, count, nil}, nil, state)
   end
 
   # Handles retrieving current device count
@@ -108,109 +170,74 @@ defmodule IotSimulator.DeviceManager do
     {:reply, device_info, state}
   end
 
-  # Handles storing device metadata
-  @impl true
-  def handle_cast({:set_device_metadata, device_id, metadata}, state) do
-    device_id_str = to_string(device_id)
-    updated_metadata = Map.put(state.device_metadata || %{}, device_id_str, metadata)
-
-    new_state = %{state | device_metadata: updated_metadata}
-    Logger.info("Stored metadata for device #{device_id_str}")
-
-    {:noreply, new_state}
-  end
-
   # Starts devices with IDs from start_id to end_id, preserving existing devices
-  defp start_devices(start_id, end_id, existing_devices \\ %{}, device_metadata \\ %{}) when start_id <= end_id do
+  # IoT Simulator generates ALL metadata itself - no fallbacks to Phoenix
+  # device_types is a list of device types for NEW devices only (e.g., ["air_sensor_001", "hvac_fan_001", ...])
+  # existing_devices are preserved and not restarted
+  defp start_devices(start_id, end_id, existing_devices \\ %{}, state \\ %{}, device_types \\ []) when start_id <= end_id do
     Enum.reduce(start_id..end_id, existing_devices, fn id, acc ->
-      device_id_str = to_string(id)
-      metadata = Map.get(device_metadata, device_id_str)
+      # Check if device already exists - if so, preserve it (don't restart)
+      if Map.has_key?(acc, id) do
+        Logger.debug("[DeviceManager] Device #{id} already exists, preserving it")
+        acc
+      else
+        # Get device_type from device_types list in order (based on NEW device index)
+        # For NEW devices: start_id -> device_types[0], start_id+1 -> device_types[1], etc.
+        device_type_index = id - start_id
+        device_type =
+          if device_types && length(device_types) > device_type_index do
+            Enum.at(device_types, device_type_index)
+          else
+            # Generate random device type if list is not provided or index is out of bounds
+            DeviceAttributes.generate_device_type()
+          end
 
-      # Use metadata from Phoenix if available, otherwise generate randomly
-      {location, status, battery_str, frequency_seconds} =
-        if metadata do
-          # Phoenix sends actual values - use them directly
-          # Parse battery from "XX%" format if needed, otherwise use as-is
-          battery_value =
-            case metadata["battery"] do
-              battery when is_binary(battery) ->
-                # Extract number from "XX%" or use as-is
-                String.replace(battery, "%", "")
-              _ ->
-                # Fallback: generate from range if Phoenix didn't send value
-                to_string(DeviceAttributes.generate_battery(metadata["battery_range"]))
-            end
+      # IoT Simulator generates ALL metadata itself - NO fallbacks to Phoenix
+      location = DeviceAttributes.generate_location()
+      status = DeviceAttributes.generate_status()
+      battery_percent = DeviceAttributes.generate_battery()
+      frequency_seconds = DeviceAttributes.generate_frequency()
 
-          # Parse frequency from "every Xs" or "every X min" format
-          frequency_value =
-            case metadata["frequency"] do
-              freq when is_binary(freq) ->
-                # Parse frequency string to seconds (e.g., "every 30s" -> 30, "every 1 min" -> 60)
-                parse_frequency_to_seconds(freq)
-              _ ->
-                # Fallback: generate from range if Phoenix didn't send value
-                DeviceAttributes.generate_frequency(metadata["frequency_range"])
-            end
+      # Build device_info for Device.start_link
+      # NOTE: sim_id needs to come from the incoming MQTT message, not from state
+      # For now, we'll extract it from the simulation_id in the topic, but we need to pass it through
+      # Since DeviceManager doesn't know which simulation this is for, we'll use a default
+      # This will be fixed by passing sim_id through the set_device_count call
+      sim_id = System.get_env("SIMULATION_ID") || "unknown_simulation"
 
-          {
-            metadata["location"] || DeviceAttributes.generate_location(),
-            metadata["status"] || DeviceAttributes.generate_status(),
-            "#{battery_value}%",
-            frequency_value
-          }
-        else
-          # No metadata from Phoenix - generate everything randomly
-          battery = DeviceAttributes.generate_battery(nil)
-          {
-            DeviceAttributes.generate_location(),
-            DeviceAttributes.generate_status(),
-            "#{battery}%",
-            DeviceAttributes.generate_frequency(nil)
-          }
-        end
-
-      case Device.start_link(id, %{
+      device_info = %{
+        sim_id: sim_id,
+        id: id,
+        last_seen: DateTime.utc_now(),
+        device_type: device_type,
         location: location,
         status: status,
-        battery: battery_str,
-        frequency: frequency_seconds,
-        device_type: metadata && metadata["device_type"] || "sensor_node"
-      }) do
+        battery: battery_percent,  # Device expects integer
+        frequency: frequency_seconds
+      }
+
+      Logger.info("[DeviceManager] Starting device #{id} with type: #{device_type}, location: #{location}, battery: #{battery_percent}%, frequency: #{frequency_seconds}s")
+
+      case Device.start_link(device_info) do
         {:ok, pid} ->
-          device_info = %{
+          Logger.info("[DeviceManager] Successfully started device #{id}")
+          # Store device info for status queries
+          stored_info = %{
             last_seen: DateTime.utc_now(),
-            device_type: metadata && metadata["device_type"] || "sensor_node",
+            device_type: device_type,
             location: location
           }
 
-          Map.put(acc, id, {pid, device_info})
+          Map.put(acc, id, {pid, stored_info})
 
         {:error, reason} ->
-          Logger.error("Failed to start device #{id}: #{inspect(reason)}")
+          Logger.error("[DeviceManager] Failed to start device #{id}: #{inspect(reason)}")
           acc
+      end
       end
     end)
   end
 
   # Base case for starting devices when start_id > end_id
-  defp start_devices(_, _, existing_devices, _), do: existing_devices
-
-  # Helper to parse frequency string to seconds
-  # Examples: "every 30s" -> 30, "every 1 min" -> 60, "every 5 min" -> 300
-  defp parse_frequency_to_seconds(nil), do: 30
-  defp parse_frequency_to_seconds("every 5 min"), do: 300
-  defp parse_frequency_to_seconds("every 1 min"), do: 60
-  defp parse_frequency_to_seconds(freq) when is_binary(freq) do
-    # Try to match "every Xs" pattern
-    case Regex.run(~r/every (\d+)s/, freq) do
-      [_, seconds_str] ->
-        case Integer.parse(seconds_str) do
-          {seconds, _} -> seconds
-          :error -> 30
-        end
-      _ -> 30  # Default fallback
-    end
-  end
-  defp parse_frequency_to_seconds(seconds) when is_integer(seconds), do: seconds
-  defp parse_frequency_to_seconds(_), do: 30
+  defp start_devices(_, _, existing_devices, _, _), do: existing_devices
 end

@@ -18,7 +18,17 @@ defmodule IotSimulator.MQTT.Subscriber do
   # Initializes the MQTT connection and subscribes to the topic
   @impl true
   def init(_) do
-    client_id = "iot_simulator_subscriber_#{simulation_id()}"
+    require Logger
+    sim_id = simulation_id()
+    client_id = "iot_simulator_subscriber_#{sim_id || "unknown"}"
+
+    # Subscribe to config topic with wildcard to receive commands for ANY simulation
+    # Phoenix publishes to: iot/control/config/{simulation_id}
+    # We subscribe to: iot/control/config/+ (wildcard) to receive messages for any simulation
+    # This allows one IoT Simulator instance to handle multiple simulations
+    config_topic = "iot/control/config/+"
+
+    Logger.info("[MQTT Subscriber] Starting subscriber with SIMULATION_ID=#{sim_id || "nil"}, subscribing to: #{config_topic}")
 
     {:ok, _pid} =
       Tortoise.Connection.start_link(
@@ -26,12 +36,11 @@ defmodule IotSimulator.MQTT.Subscriber do
         server: {Tortoise.Transport.Tcp, host: mqtt_host(), port: mqtt_port()},
         handler: {SubscriberHandler, []},
         subscriptions: [
-          {TopicManager.simulation_data_topic(), 0},
-          {TopicManager.simulation_config_topic(), 1},
-          {TopicManager.device_metadata_topic_pattern(), 1}
+          {config_topic, 1}  # Subscribe to config topic with wildcard to receive all commands
         ]
       )
 
+    Logger.info("[MQTT Subscriber] Successfully subscribed to config topic: #{config_topic}")
     {:ok, %{}}
   end
 

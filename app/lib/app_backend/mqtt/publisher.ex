@@ -39,30 +39,44 @@ defmodule AppBackend.MQTT.Publisher do
 
   @doc """
   Sets the desired device count for a simulation by publishing to its config topic.
-  Optionally accepts device_metadata list to send device metadata to IoT simulator.
+  Optionally accepts device_metadata list to extract device_types for IoT simulator.
+  IoT Simulator will generate all metadata itself but use provided device types in order.
   """
   def set_device_count(sim_id, count, device_metadata \\ nil) when is_integer(count) and count >= 0 do
     topic = TopicManager.simulation_config_topic(sim_id)
 
-    # Send device metadata first if provided
-    if device_metadata && is_list(device_metadata) && length(device_metadata) > 0 do
-      send_devices_metadata(sim_id, device_metadata)
-      Logger.info("Sent metadata for #{length(device_metadata)} devices before setting device count")
-    end
+    # Extract device_types list from device_metadata in order (for type distribution)
+    # This ensures device types match the order from model_quantities (e.g., 7 air sensors, 3 HVAC fans)
+    device_types =
+      if device_metadata && is_list(device_metadata) && length(device_metadata) > 0 do
+        device_metadata
+        |> Enum.map(fn device -> device["device_type"] || device[:device_type] || "" end)
+        |> Enum.filter(&(&1 != ""))
+      else
+        []
+      end
 
     payload =
-      Jason.encode!(%{
+      %{
         command: "set_device_count",
         count: count,
         timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
-      })
+      }
+      |> maybe_add_device_types(device_types)
+      |> Jason.encode!()
 
     Logger.info(
-      "Published set_device_count=#{count} to #{topic} at #{DateTime.utc_now() |> DateTime.to_iso8601()}"
+      "Published set_device_count=#{count} with device_types (#{length(device_types)}): #{inspect(device_types)} to #{topic}"
     )
 
     publish(topic, payload, retain: true)
   end
+
+  # Helper to optionally add device_types to payload if not empty
+  defp maybe_add_device_types(payload, device_types) when length(device_types) > 0 do
+    Map.put(payload, "device_types", device_types)
+  end
+  defp maybe_add_device_types(payload, _), do: payload
 
   @doc """
   Requests the current device count for a simulation by publishing to its config topic
@@ -80,69 +94,22 @@ defmodule AppBackend.MQTT.Publisher do
   end
 
   @doc """
-  Sends device metadata to the IoT simulator for a specific device.
-  Sends DeviceModel ranges (frequency_range, battery_range) for IoT simulator to generate random values.
+  Sends device metadata to the IoT simulator for a specific device (legacy - not used in Ellie's approach).
+  Kept for backward compatibility but IoT Simulator now generates all metadata itself.
   """
-  def send_device_metadata(sim_id, device_metadata) do
-    device_id = device_metadata["id"] || device_metadata[:id]
-    topic = TopicManager.device_metadata_topic(sim_id, device_id)
-
-    # Send all metadata including actual values (not just ranges)
-    # Phoenix generates everything, IoT Simulator uses what Phoenix sends
-    payload =
-      Jason.encode!(%{
-        event: "device_initialized",
-        sim_id: sim_id,
-        id: device_id,
-        device_type: device_metadata["device_type"] || device_metadata[:device_type] || "",
-        location: device_metadata["location"] || device_metadata[:location] || "",
-        status: device_metadata["status"] || device_metadata[:status] || "🌐 Online",
-        battery: device_metadata["battery"] || device_metadata[:battery] || "",  # Send actual battery value
-        frequency: device_metadata["frequency"] || device_metadata[:frequency] || "",  # Send actual frequency value
-        battery_range: device_metadata["battery_range"] || device_metadata[:battery_range] || %{"min" => 1, "max" => 100},
-        unit: device_metadata["unit"] || device_metadata[:unit] || "units",
-        timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
-      })
-
-    Logger.info("Published device metadata (ranges) for device #{device_id} to #{topic}")
-    publish(topic, payload, retain: true)
+  def send_device_metadata(_sim_id, _device_metadata) do
+    # No-op: IoT Simulator generates all metadata itself in Ellie's approach
+    :ok
   end
 
   @doc """
-  Sends device metadata for multiple devices to the IoT simulator
+  Sends device metadata for multiple devices to the IoT simulator (legacy - not used in Ellie's approach).
+  Kept for backward compatibility but IoT Simulator now generates all metadata itself.
   """
-  def send_devices_metadata(sim_id, devices) when is_list(devices) do
-    Enum.each(devices, fn device ->
-      send_device_metadata(sim_id, device)
-    end)
+  def send_devices_metadata(_sim_id, _devices) do
+    # No-op: IoT Simulator generates all metadata itself in Ellie's approach
+    :ok
   end
-
-  # Helper to parse frequency string to seconds
-  defp parse_frequency_to_seconds(nil), do: 30
-  defp parse_frequency_to_seconds("every 1 min"), do: 60
-  defp parse_frequency_to_seconds(freq) when is_binary(freq) do
-    case Regex.run(~r/every (\d+)s/, freq) do
-      [_, seconds_str] ->
-        case Integer.parse(seconds_str) do
-          {seconds, _} -> seconds
-          :error -> 30
-        end
-      _ -> 30
-    end
-  end
-  defp parse_frequency_to_seconds(seconds) when is_integer(seconds), do: seconds
-  defp parse_frequency_to_seconds(_), do: 30
-
-  # Helper to parse battery percentage
-  defp parse_battery_percent(nil), do: Enum.random(1..100)
-  defp parse_battery_percent(battery) when is_integer(battery), do: battery
-  defp parse_battery_percent(battery) when is_binary(battery) do
-    case Integer.parse(String.replace(battery, "%", "")) do
-      {percent, _} -> percent
-      :error -> Enum.random(1..100)
-    end
-  end
-  defp parse_battery_percent(_), do: Enum.random(1..100)
 
   # Retrieves the MQTT broker host name from environment variables or defaults
   defp mqtt_host do

@@ -26,6 +26,14 @@ defmodule IotSimulator.MQTT.DeviceAttributes do
     "🔴 Offline"
   ]
 
+  @device_types [
+    "hvac_fan_001",
+    "air_sensor_001"
+  ]
+
+  # Fixed frequency options: 5s, 10s, 30s, 1m (60s), 5m (300s)
+  @frequency_options [5, 10, 30, 60, 300]
+
   @doc """
   Generates a random location from the predefined list
   """
@@ -37,27 +45,22 @@ defmodule IotSimulator.MQTT.DeviceAttributes do
   def generate_status, do: Enum.random(@statuses)
 
   @doc """
-  Generates a random battery percentage within the given range.
-  Defaults to 1..100 if no range provided.
+  Generates a random device type
   """
-  def generate_battery(nil), do: Enum.random(1..100)
-  def generate_battery(%{"min" => min, "max" => max}) when is_integer(min) and is_integer(max) do
-    Enum.random(min..max)
-  end
-  def generate_battery(min..max) when is_integer(min) and is_integer(max) do
-    Enum.random(min..max)
-  end
-  def generate_battery(_), do: Enum.random(1..100)
+  def generate_device_type, do: Enum.random(@device_types)
 
-  # Fixed frequency options: 5s, 10s, 30s, 1m (60s), 5m (300s)
-  @frequency_options [5, 10, 30, 60, 300]
+  @doc """
+  Generates a random battery percentage (1-100).
+  No parameters - always uses 1..100 range.
+  """
+  def generate_battery, do: Enum.random(1..100)
 
   @doc """
   Generates a random frequency from fixed options: 5s, 10s, 30s, 1m, 5m.
-  Ignores the range parameter and uses fixed options instead.
   Returns the frequency as an integer (seconds).
+  No parameters - always uses fixed options.
   """
-  def generate_frequency(_), do: Enum.random(@frequency_options)
+  def generate_frequency, do: Enum.random(@frequency_options)
 
   @doc """
   Formats frequency from seconds to display string.

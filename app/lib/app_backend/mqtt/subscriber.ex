@@ -28,15 +28,19 @@ defmodule AppBackend.MQTT.Subscriber do
       Simulations.list_simulations()
       |> Enum.flat_map(&build_subscriptions_for/1)
 
+    # Add subscription to device metadata topics (wildcard pattern matches all simulations)
+    metadata_subscription = {TopicManager.device_metadata_topic_pattern(), 0}
+    all_subs = subs ++ [metadata_subscription]
+
     {:ok, _pid} =
       Tortoise.Connection.start_link(
         client_id: @client_id,
         server: {Tortoise.Transport.Tcp, host: mqtt_host(), port: mqtt_port()},
         handler: {SubscriberHandler, []},
-        subscriptions: subs
+        subscriptions: all_subs
       )
 
-    Logger.info("[MQTT Subscriber] Started for #{length(subs)} subscriptions")
+    Logger.info("[MQTT Subscriber] Started for #{length(all_subs)} subscriptions (including metadata pattern)")
     {:ok, %{}}
   end
 

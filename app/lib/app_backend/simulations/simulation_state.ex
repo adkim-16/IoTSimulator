@@ -290,9 +290,17 @@ defmodule AppBackend.Simulations.SimulationState do
 
       updated_model_quantities = merge_model_quantities(model_quantities, add_quantities)
 
-      # Send metadata for new devices to IoT simulator via MQTT
-      Publisher.send_devices_metadata(state.simulation_id, new_devices)
-      Logger.info("[SimulationState] Sent metadata for #{length(new_devices)} new devices to IoT simulator")
+      # Build complete ordered list of device types for ALL devices (existing + new)
+      # This ensures device types are in the correct order as entered by user
+      all_device_types =
+        updated_list
+        |> Enum.map(fn device -> device["device_type"] || device[:device_type] || "" end)
+        |> Enum.filter(&(&1 != ""))
+
+      # Send complete device count with complete device_types list to IoT simulator
+      # IoT Simulator will use this ordered list to assign device types correctly
+      Publisher.set_device_count(state.simulation_id, count, updated_list)
+      Logger.info("[SimulationState] Sent device count (#{count}) with complete device_types list (#{length(all_device_types)}) to IoT simulator")
 
       new_state = %{
         state
@@ -397,48 +405,33 @@ defmodule AppBackend.Simulations.SimulationState do
 
     Logger.info("[SimulationState] Final count: #{new_count} devices")
 
-    # Notify IoT simulator of the new device count
-    Publisher.set_device_count(state.simulation_id, new_count)
+    # Build complete ordered list of device types for ALL remaining devices
+    # This ensures device types are in the correct order as entered by user
+    all_device_types =
+      renumbered_devices
+      |> Enum.map(fn device -> device["device_type"] || device[:device_type] || "" end)
+      |> Enum.filter(&(&1 != ""))
 
-    # If devices were renumbered, preserve their metadata (already done in renumbered_devices)
-    if new_count > 0 do
-      # Metadata (status, battery, frequency) is already preserved in renumbered_devices
-      # Just need to send updated IDs to IoT simulator
-      Publisher.send_devices_metadata(state.simulation_id, renumbered_devices)
+    # Notify IoT simulator of the new device count with complete device_types list
+    # IoT Simulator will use this ordered list to assign device types correctly
+    Publisher.set_device_count(state.simulation_id, new_count, renumbered_devices)
+    Logger.info("[SimulationState] Sent device count (#{new_count}) with complete device_types list (#{length(all_device_types)}) to IoT simulator")
 
-      new_state = %{
-        state
-        | device_count: new_count,
-          device_value_map: renumbered_map,
-          device_value_list: renumbered_devices,
-          last_updated: DateTime.utc_now()
-      }
+    new_state = %{
+      state
+      | device_count: new_count,
+        device_value_map: renumbered_map,
+        device_value_list: renumbered_devices,
+        last_updated: DateTime.utc_now()
+    }
 
-      Phoenix.PubSub.broadcast(
-        AppBackend.PubSub,
-        "simulation_state:#{state.simulation_id}",
-        {:state_updated, new_state}
-      )
+    Phoenix.PubSub.broadcast(
+      AppBackend.PubSub,
+      "simulation_state:#{state.simulation_id}",
+      {:state_updated, new_state}
+    )
 
-      {:noreply, new_state}
-    else
-      # All devices removed - clear everything
-      new_state = %{
-        state
-        | device_count: 0,
-          device_value_map: %{},
-          device_value_list: [],
-          last_updated: DateTime.utc_now()
-      }
-
-      Phoenix.PubSub.broadcast(
-        AppBackend.PubSub,
-        "simulation_state:#{state.simulation_id}",
-        {:state_updated, new_state}
-      )
-
-      {:noreply, new_state}
-    end
+    {:noreply, new_state}
   end
 
   # Handle device updates from MQTT (via PubSub)
@@ -453,20 +446,57 @@ defmodule AppBackend.Simulations.SimulationState do
     # Check if this is a metadata event or a value-only update
     entry_str = Enum.map(entry, fn {k, v} -> {to_string(k), v} end) |> Enum.into(%{})
 
-    is_metadata_event = entry_str["event"] == "device_metadata"
+    is_metadata_event = entry_str["event"] == "device_metadata" || entry_str["event"] == "device_initialized"
 
-    # Metadata fields (status, battery, frequency, location) are HARDCODED - never change after initial set
-    # Only VALUE field should change during simulation
+    # Check if existing device already has complete metadata (location, status, battery, frequency)
+    # If it does, we should NOT overwrite it - preserve ALL existing metadata
+    has_complete_metadata =
+      existing_device["location"] != "" &&
+      existing_device["location"] != nil &&
+      existing_device["status"] != "" &&
+      existing_device["status"] != nil &&
+      existing_device["battery"] != "" &&
+      existing_device["battery"] != nil &&
+      existing_device["frequency"] != "" &&
+      existing_device["frequency"] != nil
+
+    # IoT Simulator generates ALL random metadata - Phoenix receives and displays it
+    # However, device_type MUST come from Phoenix (based on model_quantities), not from IoT Simulator
+    # Only VALUE field changes during simulation (from telemetry)
+    # IMPORTANT: If device already has complete metadata, DO NOT overwrite it - preserve everything
     updated_device =
       if is_metadata_event do
-        # Metadata event from IoT simulator: IGNORE it - we already have hardcoded values
-        # This prevents IoT simulator from overwriting our hardcoded metadata
-        # Only update timestamp, keep all existing metadata fields unchanged
-        existing_device
-        |> Map.put("id", device_id)
-        |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
-        |> Map.put("selected", Map.get(existing_device, "selected", false))
-        # DO NOT merge entry_str - ignore metadata from IoT simulator
+        # If device already has complete metadata, preserve ALL of it (location, status, battery, frequency, device_type, unit, type)
+        # Only update timestamp, but keep everything else exactly as it is
+        if has_complete_metadata do
+          Logger.debug("[SimulationState] Device #{device_id} already has complete metadata - preserving all existing metadata, ignoring IoT Simulator update")
+          existing_device
+          |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
+          |> Map.put("value", Map.get(existing_device, "value", ""))  # Preserve existing value
+        else
+          # Device doesn't have complete metadata yet - populate from IoT Simulator
+          # Get device_type from existing_device (set by Phoenix based on model_quantities)
+          # DO NOT overwrite device_type from IoT Simulator - Phoenix controls device types
+          preserved_device_type = Map.get(existing_device, "device_type") || entry_str["device_type"] || ""
+
+          Logger.debug("[SimulationState] Device #{device_id} missing metadata - populating from IoT Simulator")
+
+          # Metadata event from IoT simulator: USE it to populate empty fields
+          # This is how we get metadata from IoT Simulator (location, status, battery, frequency, unit)
+          # But device_type comes from Phoenix, not IoT Simulator
+          existing_device
+          |> Map.put("id", device_id)
+          |> Map.put("location", entry_str["location"] || Map.get(existing_device, "location", ""))
+          |> Map.put("status", entry_str["status"] || Map.get(existing_device, "status", ""))
+          |> Map.put("battery", entry_str["battery"] || Map.get(existing_device, "battery", ""))
+          |> Map.put("frequency", entry_str["frequency"] || Map.get(existing_device, "frequency", ""))
+          |> Map.put("device_type", preserved_device_type)  # Preserve device_type from Phoenix, never overwrite from IoT Simulator
+          |> Map.put("type", format_type_label(preserved_device_type))
+          |> Map.put("unit", entry_str["unit"] || Map.get(existing_device, "unit", get_unit_for_device_type(preserved_device_type)))
+          |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
+          |> Map.put("selected", Map.get(existing_device, "selected", false))
+          |> Map.put("value", Map.get(existing_device, "value", ""))  # Preserve existing value
+        end
       else
         # Value-only update: ONLY update value field - preserve ALL metadata fields exactly as they are
         value = if entry_str["value"] || entry_str[:value], do: to_string(entry_str["value"] || entry_str[:value]), else: Map.get(existing_device, "value", "")
@@ -572,9 +602,12 @@ defmodule AppBackend.Simulations.SimulationState do
 
   defp get_device_type_for_index(device_index, model_quantities) do
     # Build a list of device types with their ranges
-    # [{"hvac_fan_001", 1, 2}, {"air_sensor_001", 3, 5}]
+    # Sort model_quantities by key to ensure deterministic order (alphabetical)
+    # This ensures consistent device type assignment regardless of map hash order
+    # [{"air_sensor_001", 1, 3}, {"hvac_fan_001", 4, 6}]
     type_ranges =
       model_quantities
+      |> Enum.sort_by(fn {device_type, _count} -> device_type end)  # Sort by device_type for deterministic order
       |> Enum.reduce({[], 1}, fn {device_type, count}, {ranges, start_index} ->
         end_index = start_index + count - 1
         new_ranges = ranges ++ [{device_type, start_index, end_index}]
@@ -742,6 +775,13 @@ defmodule AppBackend.Simulations.SimulationState do
   defp default_profile(device_type) do
     Map.get(@default_device_profiles, device_type, %{frequency_range: 10..60, unit: "units", battery_range: 1..100})
   end
+
+  # Maps device_type to unit string - ensures correct units, never "units"
+  defp get_unit_for_device_type("hvac_fan_001"), do: "°C"
+  defp get_unit_for_device_type("hvac_fan"), do: "°C"
+  defp get_unit_for_device_type("air_sensor_001"), do: "ppm"
+  defp get_unit_for_device_type("air_sensor"), do: "ppm"
+  defp get_unit_for_device_type(_), do: "units"  # Only fallback for truly unknown types
 
   defp format_type_label(nil), do: "unknown"
 

@@ -21,9 +21,18 @@ defmodule IotSimulator.MQTT.SubscriberHandler do
     )
 
     case Jason.decode(payload) do
-      {:ok, %{"command" => "set_device_count", "count" => count}} ->
-        Logger.info("Setting device count to: #{count}")
-        IotSimulator.DeviceManager.set_device_count(count)
+      {:ok, %{"command" => "set_device_count", "count" => count} = data} ->
+        # Extract device_types list from payload (if provided) - these are in order from Phoenix
+        device_types = Map.get(data, "device_types", nil)
+        Logger.info("[Control Config] Setting device count to: #{count} for simulation #{simulation_id} with device types (#{if device_types, do: length(device_types), else: 0}): #{inspect(device_types)}")
+
+        # Set SIMULATION_ID environment variable for this simulation so DeviceManager and Device know which simulation
+        # This allows DeviceManager to use the correct sim_id when creating devices
+        old_sim_id = System.get_env("SIMULATION_ID")
+        System.put_env("SIMULATION_ID", simulation_id)
+        Logger.info("[Control Config] Set SIMULATION_ID to: #{simulation_id} (was: #{old_sim_id || "nil"})")
+
+        IotSimulator.DeviceManager.set_device_count(count, device_types)
 
         payload =
           Jason.encode!(%{
@@ -32,8 +41,11 @@ defmodule IotSimulator.MQTT.SubscriberHandler do
             status: "updated"
           })
 
+        status_topic = "iot/status/config/#{simulation_id}"
+        Logger.info("[Control Config] Publishing status to: #{status_topic}")
+
         case IotSimulator.MQTT.Publisher.publish(
-               IotSimulator.MQTT.TopicManager.simulation_config_status_topic(),
+               status_topic,
                payload
              ) do
           :ok ->
@@ -98,27 +110,10 @@ defmodule IotSimulator.MQTT.SubscriberHandler do
     {:ok, state}
   end
 
-  # Handles device metadata messages from Phoenix backend
-  @impl true
-  def handle_message(["simulations", _sim_id, "devices", device_id, "metadata"], payload, state) do
-    Logger.info("[Device Metadata] Received metadata for device #{device_id}: #{payload}")
-
-    case Jason.decode(payload) do
-      {:ok, metadata} ->
-        # Store device metadata in DeviceManager for use when creating devices
-        IotSimulator.DeviceManager.set_device_metadata(device_id, metadata)
-        Logger.info("Stored metadata for device #{device_id}")
-
-      {:error, reason} ->
-        Logger.error("Failed to parse device metadata: #{inspect(reason)}")
-    end
-
-    {:ok, state}
-  end
-
-  # Ignores all other messages
+  # Ignores all other messages (including device metadata - not used in Ellie's approach)
   @impl true
   def handle_message(_topic, _payload, state) do
+    Logger.debug("[MQTT Subscriber Handler] Received message on topic #{inspect(_topic)}: #{_payload}")
     {:ok, state}
   end
 
