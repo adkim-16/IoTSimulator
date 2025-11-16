@@ -286,5 +286,7 @@ defmodule IotSimulator.DeviceManager do
   end
 
   # Base case for starting devices when start_id > end_id
-  defp start_devices(_, _, existing_devices, _, _), do: existing_devices
+  # Keep arity 6 to match the main start_devices/6 definition (with defaults)
+  defp start_devices(_, _, existing_devices, _state, _device_types, _device_frequencies),
+    do: existing_devices
 end
