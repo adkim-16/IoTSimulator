@@ -58,31 +58,16 @@ defmodule AppWeb.SimulationManagementLive.SimulationLifecycle do
   end
 
   defp handle_successful_start(socket, simulation) do
-    device_count = Simulation.device_count(simulation)
-
     Tortoise.Connection.subscribe("app_backend_subscriber", [
       {TopicManager.simulation_data_topic(simulation.id), 0},
       {TopicManager.simulation_config_status_topic(simulation.id), 1}
     ])
 
-    case Publisher.set_device_count(simulation.id, device_count) do
-      :ok ->
-        Phoenix.Component.assign(socket,
-          message: "Simulation started and device count sent",
-          starting_simulation_id: nil
-        )
-
-      {:ok, _ref} ->
-        Phoenix.Component.assign(socket,
-          message: "Simulation started and device count sent",
-          starting_simulation_id: nil
-        )
-
-      {:error, reason} ->
-        Phoenix.Component.assign(socket,
-          message: "Started container but failed to set device count: #{inspect(reason)}",
-          starting_simulation_id: nil
-        )
-    end
+    # SimulationState.init/1 is responsible for sending set_device_count with full metadata
+    # here we only clear the "starting" flag and message
+    Phoenix.Component.assign(socket,
+      message: "Simulation started",
+      starting_simulation_id: nil
+    )
   end
 end

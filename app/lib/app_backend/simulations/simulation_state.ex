@@ -448,55 +448,40 @@ defmodule AppBackend.Simulations.SimulationState do
 
     is_metadata_event = entry_str["event"] == "device_metadata" || entry_str["event"] == "device_initialized"
 
-    # Check if existing device already has complete metadata (location, status, battery, frequency)
-    # If it does, we should NOT overwrite it - preserve ALL existing metadata
-    has_complete_metadata =
-      existing_device["location"] != "" &&
-      existing_device["location"] != nil &&
-      existing_device["status"] != "" &&
-      existing_device["status"] != nil &&
-      existing_device["battery"] != "" &&
-      existing_device["battery"] != nil &&
-      existing_device["frequency"] != "" &&
-      existing_device["frequency"] != nil
-
     # IoT Simulator generates ALL random metadata - Phoenix receives and displays it
     # However, device_type MUST come from Phoenix (based on model_quantities), not from IoT Simulator
     # Only VALUE field changes during simulation (from telemetry)
-    # IMPORTANT: If device already has complete metadata, DO NOT overwrite it - preserve everything
     updated_device =
       if is_metadata_event do
-        # If device already has complete metadata, preserve ALL of it (location, status, battery, frequency, device_type, unit, type)
-        # Only update timestamp, but keep everything else exactly as it is
-        if has_complete_metadata do
-          Logger.debug("[SimulationState] Device #{device_id} already has complete metadata - preserving all existing metadata, ignoring IoT Simulator update")
-          existing_device
-          |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
-          |> Map.put("value", Map.get(existing_device, "value", ""))  # Preserve existing value
-        else
-          # Device doesn't have complete metadata yet - populate from IoT Simulator
-          # Get device_type from existing_device (set by Phoenix based on model_quantities)
-          # DO NOT overwrite device_type from IoT Simulator - Phoenix controls device types
-          preserved_device_type = Map.get(existing_device, "device_type") || entry_str["device_type"] || ""
+        # Always trust IoT Simulator metadata for display fields
+        # Preserve device_type from Phoenix (ordered by model_quantities)
+        preserved_device_type =
+          Map.get(existing_device, "device_type") || entry_str["device_type"] || ""
 
-          Logger.debug("[SimulationState] Device #{device_id} missing metadata - populating from IoT Simulator")
+        Logger.debug(
+          "[SimulationState] Applying IoT Simulator metadata for device #{device_id} (preserving device_type=#{inspect(preserved_device_type)})"
+        )
 
-          # Metadata event from IoT simulator: USE it to populate empty fields
-          # This is how we get metadata from IoT Simulator (location, status, battery, frequency, unit)
-          # But device_type comes from Phoenix, not IoT Simulator
-          existing_device
-          |> Map.put("id", device_id)
-          |> Map.put("location", entry_str["location"] || Map.get(existing_device, "location", ""))
-          |> Map.put("status", entry_str["status"] || Map.get(existing_device, "status", ""))
-          |> Map.put("battery", entry_str["battery"] || Map.get(existing_device, "battery", ""))
-          |> Map.put("frequency", entry_str["frequency"] || Map.get(existing_device, "frequency", ""))
-          |> Map.put("device_type", preserved_device_type)  # Preserve device_type from Phoenix, never overwrite from IoT Simulator
-          |> Map.put("type", format_type_label(preserved_device_type))
-          |> Map.put("unit", entry_str["unit"] || Map.get(existing_device, "unit", get_unit_for_device_type(preserved_device_type)))
-          |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
-          |> Map.put("selected", Map.get(existing_device, "selected", false))
-          |> Map.put("value", Map.get(existing_device, "value", ""))  # Preserve existing value
-        end
+        existing_device
+        |> Map.put("id", device_id)
+        |> Map.put("location", entry_str["location"] || Map.get(existing_device, "location", ""))
+        |> Map.put("status", entry_str["status"] || Map.get(existing_device, "status", ""))
+        |> Map.put("battery", entry_str["battery"] || Map.get(existing_device, "battery", ""))
+        |> Map.put("frequency", entry_str["frequency"] || Map.get(existing_device, "frequency", ""))
+        |> Map.put("device_type", preserved_device_type)
+        |> Map.put("type", format_type_label(preserved_device_type))
+        # For unit, prefer IoT Simulator value; fall back to existing or derived from device_type
+        |> Map.put(
+          "unit",
+          entry_str["unit"] ||
+            Map.get(existing_device, "unit", get_unit_for_device_type(preserved_device_type))
+        )
+        |> Map.put(
+          "last_updated",
+          DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S")
+        )
+        |> Map.put("selected", Map.get(existing_device, "selected", false))
+        |> Map.put("value", Map.get(existing_device, "value", ""))
       else
         # Value-only update: ONLY update value field - preserve ALL metadata fields exactly as they are
         value = if entry_str["value"] || entry_str[:value], do: to_string(entry_str["value"] || entry_str[:value]), else: Map.get(existing_device, "value", "")
