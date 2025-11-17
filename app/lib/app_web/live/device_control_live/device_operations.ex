@@ -101,7 +101,8 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
           # Since we're removing specific devices, we need to adjust model counts
           updated_model_quantities =
             Enum.reduce(selected_devices, simulation.model_quantities, fn device, acc ->
-              device_type = device["type"] || "default"
+              # Use device_type field which contains the full model key (e.g., "hvac_fan_001")
+              device_type = device["device_type"] || device["type"] || "default"
 
               # Decrement count for this device type, but don't go below 0
               Map.update(acc, device_type, 0, fn current_count ->
@@ -358,7 +359,18 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
                model_quantities: new_model_quantities
              }) do
           {:ok, updated_simulation} ->
-            new_total_count = Simulation.device_count(updated_simulation)
+            # Use current state's device_count as base, not database calculation
+            # This ensures we're adding to the actual current count (after any removals)
+            current_state = SimulationState.get_state(socket.assigns.simulation_id)
+            current_count = case current_state do
+              {:ok, state} -> state.device_count
+              _ -> socket.assigns.device_count
+            end
+
+            # Calculate new count from current state + number of devices being added
+            devices_to_add = Enum.sum(Map.values(add_quantities))
+            new_total_count = current_count + devices_to_add
+
             Publisher.set_device_count(socket.assigns.simulation_id, new_total_count)
             SimulationState.update_device_count(socket.assigns.simulation_id, new_total_count, add_quantities)
 

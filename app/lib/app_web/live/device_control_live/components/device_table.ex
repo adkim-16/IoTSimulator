@@ -22,7 +22,16 @@ defmodule AppWeb.DeviceControlLive.DeviceTable do
               <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= entry["battery"] %></td>
               <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= entry["frequency"] %></td>
               <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= entry["type"] %></td>
-              <td class="px-4 py-3 text-sm text-white border-r border-gray-600"><%= entry["value"] %></td>
+              <td class="px-4 py-3 text-sm text-white border-r border-gray-600">
+                <%= case {entry["value"], entry["unit"]} do %>
+                  <% {value, _unit} when value in [nil, ""] -> %>
+                    <span class="text-gray-400">—</span>
+                  <% {value, unit} when unit in [nil, ""] -> %>
+                    <%= value %>
+                  <% {value, unit} -> %>
+                    <%= value %> <%= unit %>
+                <% end %>
+              </td>
               <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= entry["last_updated"] %></td>
               <td class="px-4 py-3 text-center">
                 <input

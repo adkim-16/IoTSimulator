@@ -63,7 +63,7 @@ defmodule AppBackend.MQTT.SubscriberHandler do
         _ ->
           %{
             "id" => "unknown",
-            "value" => payload,
+            "value" => "",
             "timestamp" => System.system_time(:millisecond)
           }
       end
@@ -81,6 +81,49 @@ defmodule AppBackend.MQTT.SubscriberHandler do
       {:device_status_append, entry}
     )
 
+    Phoenix.PubSub.broadcast(
+      AppBackend.PubSub,
+      "device_updates:#{simulation_id}",
+      {:device_value_append, entry}
+    )
+
+    {:ok, state}
+  end
+
+  # Handles device metadata from IoT Simulator (Ellie's approach)
+  # Topic: simulations/{sim_id}/devices/{device_id}/metadata
+  @impl true
+  def handle_message(["simulations", simulation_id, "devices", device_id, "metadata"], payload, state) do
+    Logger.info("[MQTT Subscriber] Device metadata from simulation_#{simulation_id}, device_#{device_id}: #{payload}")
+
+    entry =
+      case Jason.decode(payload) do
+        {:ok, map} when is_map(map) ->
+          # Convert all keys to strings and ensure proper format
+          Enum.map(map, fn {k, v} -> {to_string(k), v} end)
+          |> Enum.into(%{})
+          |> Map.put("simulation_id", simulation_id)
+          |> Map.put("id", device_id)
+
+        _ ->
+          %{
+            "id" => device_id,
+            "simulation_id" => simulation_id,
+            "event" => "device_metadata",
+            "location" => "",
+            "status" => "",
+            "battery" => "",
+            "frequency" => "",
+            "device_type" => "",
+            "unit" => ""
+          }
+      end
+
+    Logger.info(
+      "[MQTT Subscriber] Broadcasting device metadata for simulation_#{simulation_id}, device_#{device_id}: #{inspect(entry)}"
+    )
+
+    # Broadcast as device_value_append to device_updates topic (SimulationState subscribes to this)
     Phoenix.PubSub.broadcast(
       AppBackend.PubSub,
       "device_updates:#{simulation_id}",
@@ -124,11 +167,15 @@ defmodule AppBackend.MQTT.SubscriberHandler do
   # Helper to ensure device entry has proper format
   defp ensure_device_entry_format(map) do
     id = map["id"] || map[:id] || "unknown"
-    value = map["value"] || map[:value] || "unknown"
+    # Value should be empty string if not provided, not "unknown"
+    value = case map["value"] || map[:value] do
+      nil -> ""
+      v -> to_string(v)
+    end
 
     %{
       "id" => to_string(id),
-      "value" => to_string(value),
+      "value" => value,
       "timestamp" => System.system_time(:millisecond)
     }
     |> Map.merge(map)

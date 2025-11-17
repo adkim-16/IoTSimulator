@@ -17,11 +17,21 @@ defmodule AppBackend.SystemMetrics do
     :exit, {:noproc, _} -> 0.0
   end
 
+  def get_ram_utilization do
+    case GenServer.call(__MODULE__, :get_ram, 1000) do
+      {:ok, usage} -> usage
+      _ -> 0.0
+    end
+  catch
+    :exit, {:noproc, _} -> 0.0
+  end
+
   @impl true
   def init(_state) do
-    initial_reading = read_cpu_stat()
+    initial_cpu = read_cpu_stat()
+    initial_ram = read_ram_usage()
     schedule_update()
-    {:ok, %{last_reading: initial_reading, cpu_usage: 0.0}}
+    {:ok, %{last_cpu: initial_cpu, cpu_usage: 0.0, ram_usage: initial_ram}}
   end
 
   @impl true
@@ -30,11 +40,17 @@ defmodule AppBackend.SystemMetrics do
   end
 
   @impl true
+  def handle_call(:get_ram, _from, state) do
+    {:reply, {:ok, state.ram_usage}, state}
+  end
+
+  @impl true
   def handle_info(:update_cpu, state) do
     current_reading = read_cpu_stat()
-    cpu_usage = calculate_cpu_usage(state.last_reading, current_reading)
+    cpu_usage = calculate_cpu_usage(state.last_cpu, current_reading)
+    ram_usage = read_ram_usage()
     schedule_update()
-    {:noreply, %{last_reading: current_reading, cpu_usage: cpu_usage}}
+    {:noreply, %{state | last_cpu: current_reading, cpu_usage: cpu_usage, ram_usage: ram_usage}}
   end
 
   defp schedule_update do
@@ -71,6 +87,16 @@ defmodule AppBackend.SystemMetrics do
     end
   end
 
+  defp read_ram_usage do
+    with {:ok, content} <- File.read("/proc/meminfo") do
+      parse_meminfo(content)
+    else
+      _ -> 0.0
+    end
+  rescue
+    _ -> 0.0
+  end
+
   defp calculate_cpu_usage(nil, _), do: 0.0
   defp calculate_cpu_usage(_, nil), do: 0.0
 
@@ -89,6 +115,35 @@ defmodule AppBackend.SystemMetrics do
       Float.round(usage, 1)
     else
       0.0
+    end
+  end
+
+  defp parse_meminfo(content) do
+    meminfo =
+      content
+      |> String.split("\n", trim: true)
+      |> Enum.reduce(%{}, fn line, acc ->
+        case String.split(line, ~r/\s+/, trim: true) do
+          [key, value | _] ->
+            case Integer.parse(value) do
+              {int, _} -> Map.put(acc, key, int)
+              :error -> acc
+            end
+
+          _ ->
+            acc
+        end
+      end)
+
+    with total when is_integer(total) and total > 0 <- Map.get(meminfo, "MemTotal:"),
+         available when is_integer(available) and available >= 0 <- Map.get(meminfo, "MemAvailable:") do
+      used = total - available
+      used
+      |> Kernel./(total)
+      |> Kernel.*(100)
+      |> Float.round(1)
+    else
+      _ -> 0.0
     end
   end
 end

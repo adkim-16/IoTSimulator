@@ -38,24 +38,68 @@ defmodule AppBackend.MQTT.Publisher do
   end
 
   @doc """
-  Sets the desired device count for a simulation by publishing to its config topic
+  Sets the desired device count for a simulation by publishing to its config topic.
+  Optionally accepts device_metadata list to extract device_types for IoT simulator.
+  IoT Simulator will generate all metadata itself but use provided device types in order.
   """
-  def set_device_count(sim_id, count) when is_integer(count) and count >= 0 do
+  def set_device_count(sim_id, count, device_metadata \\ nil) when is_integer(count) and count >= 0 do
     topic = TopicManager.simulation_config_topic(sim_id)
 
+    # Extract device_types list from device_metadata in order (for type distribution)
+    # This ensures device types match the order from model_quantities (e.g., 7 air sensors, 3 HVAC fans)
+    device_types =
+      if device_metadata && is_list(device_metadata) && length(device_metadata) > 0 do
+        device_metadata
+        |> Enum.map(fn device -> device["device_type"] || device[:device_type] || "" end)
+        |> Enum.filter(&(&1 != ""))
+      else
+        []
+      end
+
+    # Extract per-device emit frequencies (seconds) in order, if available
+    device_frequencies =
+      if device_metadata && is_list(device_metadata) && length(device_metadata) > 0 do
+        device_metadata
+        |> Enum.map(fn device ->
+          case device["frequency_seconds"] || device[:frequency_seconds] do
+            freq when is_integer(freq) and freq > 0 -> freq
+            _ -> nil
+          end
+        end)
+      else
+        []
+      end
+
     payload =
-      Jason.encode!(%{
+      %{
         command: "set_device_count",
         count: count,
         timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
-      })
+      }
+      |> maybe_add_device_types(device_types)
+      |> maybe_add_device_frequencies(device_frequencies)
+      |> Jason.encode!()
 
     Logger.info(
-      "Published set_device_count=#{count} to #{topic} at #{DateTime.utc_now() |> DateTime.to_iso8601()}"
+      "Published set_device_count=#{count} with device_types (#{length(device_types)}) and device_frequencies (#{length(device_frequencies)}): #{inspect(device_types)} / #{inspect(device_frequencies)} to #{topic}"
     )
 
     publish(topic, payload, retain: true)
   end
+
+  # Helper to optionally add device_types to payload if not empty
+  defp maybe_add_device_types(payload, device_types) when length(device_types) > 0 do
+    Map.put(payload, "device_types", device_types)
+  end
+  defp maybe_add_device_types(payload, _), do: payload
+
+  # Helper to optionally add device_frequencies to payload if not empty
+  defp maybe_add_device_frequencies(payload, device_frequencies)
+       when is_list(device_frequencies) and length(device_frequencies) > 0 do
+    Map.put(payload, "device_frequencies", device_frequencies)
+  end
+
+  defp maybe_add_device_frequencies(payload, _), do: payload
 
   @doc """
   Requests the current device count for a simulation by publishing to its config topic
@@ -70,6 +114,24 @@ defmodule AppBackend.MQTT.Publisher do
       })
 
     publish(topic, payload)
+  end
+
+  @doc """
+  Sends device metadata to the IoT simulator for a specific device (legacy - not used in Ellie's approach).
+  Kept for backward compatibility but IoT Simulator now generates all metadata itself.
+  """
+  def send_device_metadata(_sim_id, _device_metadata) do
+    # No-op: IoT Simulator generates all metadata itself in Ellie's approach
+    :ok
+  end
+
+  @doc """
+  Sends device metadata for multiple devices to the IoT simulator (legacy - not used in Ellie's approach).
+  Kept for backward compatibility but IoT Simulator now generates all metadata itself.
+  """
+  def send_devices_metadata(_sim_id, _devices) do
+    # No-op: IoT Simulator generates all metadata itself in Ellie's approach
+    :ok
   end
 
   # Retrieves the MQTT broker host name from environment variables or defaults

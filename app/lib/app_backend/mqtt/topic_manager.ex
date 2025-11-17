@@ -23,4 +23,18 @@ defmodule AppBackend.MQTT.TopicManager do
   def simulation_config_status_topic(simulation_id) do
     "iot/status/config/#{simulation_id}"
   end
+
+  @doc """
+  Topic for device metadata configuration (sent from Phoenix to IoT simulator)
+  """
+  def device_metadata_topic(simulation_id, device_id) do
+    "simulations/#{simulation_id}/devices/#{device_id}/metadata"
+  end
+
+  @doc """
+  Topic pattern for device metadata subscriptions
+  """
+  def device_metadata_topic_pattern do
+    "simulations/+/devices/+/metadata"
+  end
 end

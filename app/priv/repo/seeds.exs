@@ -27,7 +27,10 @@ hvac_model =
         capabilities: %{
           "temperature_control" => true,
           "fan_speed_control" => true,
-          "humidity_sensing" => true
+          "humidity_sensing" => true,
+          "frequency_range" => %{"min" => 10, "max" => 60},
+          "battery_range" => %{"min" => 1, "max" => 100},
+          "unit" => "°C"
         }
       })
 
@@ -46,7 +49,10 @@ air_sensor_model =
         capabilities: %{
           "co2_measurement" => true,
           "pm25_measurement" => true,
-          "temperature_measurement" => true
+          "temperature_measurement" => true,
+          "frequency_range" => %{"min" => 10, "max" => 60},
+          "battery_range" => %{"min" => 1, "max" => 100},
+          "unit" => "ppm"
         }
       })
 

@@ -21,9 +21,27 @@ defmodule IotSimulator.MQTT.SubscriberHandler do
     )
 
     case Jason.decode(payload) do
-      {:ok, %{"command" => "set_device_count", "count" => count}} ->
-        Logger.info("Setting device count to: #{count}")
-        IotSimulator.DeviceManager.set_device_count(count)
+      {:ok, %{"command" => "set_device_count", "count" => count} = data} ->
+        # Extract device_types list from payload (if provided) - these are in order from Phoenix
+        device_types = Map.get(data, "device_types", nil)
+
+        # Extract per-device emit frequencies (seconds) in order, if provided
+        device_frequencies = Map.get(data, "device_frequencies", nil)
+
+        Logger.info(
+          "[Control Config] Setting device count to: #{count} for simulation #{simulation_id} " <>
+            "with device types (#{if device_types, do: length(device_types), else: 0}) " <>
+            "and device frequencies (#{if device_frequencies, do: length(device_frequencies), else: 0}) " <>
+            "- types: #{inspect(device_types)}, frequencies: #{inspect(device_frequencies)}"
+        )
+
+        # Set SIMULATION_ID environment variable for this simulation so DeviceManager and Device know which simulation
+        # This allows DeviceManager to use the correct sim_id when creating devices
+        old_sim_id = System.get_env("SIMULATION_ID")
+        System.put_env("SIMULATION_ID", simulation_id)
+        Logger.info("[Control Config] Set SIMULATION_ID to: #{simulation_id} (was: #{old_sim_id || "nil"})")
+
+        IotSimulator.DeviceManager.set_device_count(count, device_types, device_frequencies)
 
         payload =
           Jason.encode!(%{
@@ -32,8 +50,11 @@ defmodule IotSimulator.MQTT.SubscriberHandler do
             status: "updated"
           })
 
+        status_topic = "iot/status/config/#{simulation_id}"
+        Logger.info("[Control Config] Publishing status to: #{status_topic}")
+
         case IotSimulator.MQTT.Publisher.publish(
-               IotSimulator.MQTT.TopicManager.simulation_config_status_topic(),
+               status_topic,
                payload
              ) do
           :ok ->
@@ -98,9 +119,10 @@ defmodule IotSimulator.MQTT.SubscriberHandler do
     {:ok, state}
   end
 
-  # Ignores all other messages
+  # Ignores all other messages (including device metadata - not used in Ellie's approach)
   @impl true
   def handle_message(_topic, _payload, state) do
+    Logger.debug("[MQTT Subscriber Handler] Received message on topic #{inspect(_topic)}: #{_payload}")
     {:ok, state}
   end
 
