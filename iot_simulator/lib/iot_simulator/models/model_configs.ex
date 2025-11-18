@@ -19,7 +19,7 @@ defmodule IotSimulator.Models.ModelConfigs do
       offset: 25,         # baseline temperature around 25°C
       noise_amplitude: 1.5,
       decimals: 1,
-      unit: "°C"          # temperature unit
+      unit: "units"
     },
     "air_sensor_001" => %{
       amplitude: 30,      # air quality variation
@@ -27,7 +27,7 @@ defmodule IotSimulator.Models.ModelConfigs do
       offset: 50,         # baseline air quality
       noise_amplitude: 3,
       decimals: 0,        # whole numbers for ppm
-      unit: "ppm"         # parts per million
+      unit: "units"
     }
   }
 
