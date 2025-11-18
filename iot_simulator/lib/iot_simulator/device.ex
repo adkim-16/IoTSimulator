@@ -165,9 +165,10 @@ defmodule IotSimulator.Device do
         _ -> ""
       end
 
-    # Always use "units" for all devices
+    # Get unit from ModelConfigs based on device type
     device_type = Map.get(device_info, :device_type) || ""
-    unit = "units"
+    config = ModelConfigs.get(device_type)
+    unit = Map.get(config, :unit, "units")
 
     payload =
       Jason.encode!(%{

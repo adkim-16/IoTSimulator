@@ -470,8 +470,14 @@ defmodule AppBackend.Simulations.SimulationState do
         |> Map.put("frequency", entry_str["frequency"] || Map.get(existing_device, "frequency", ""))
         |> Map.put("device_type", preserved_device_type)
         |> Map.put("type", format_type_label(preserved_device_type))
-        # Always use "units" for all devices
-        |> Map.put("unit", "units")
+        # Use unit from IoT Simulator metadata if present, otherwise derive from device_type
+        |> Map.put(
+          "unit",
+          case entry_str["unit"] do
+            unit when is_binary(unit) and unit != "" -> unit
+            _ -> get_unit_for_device_type(preserved_device_type)
+          end
+        )
         |> Map.put(
           "last_updated",
           DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S")
@@ -656,7 +662,7 @@ defmodule AppBackend.Simulations.SimulationState do
       "type" => format_type_label(device_type),
       "device_type" => device_type,
       "value" => "",
-      "unit" => "units",
+      "unit" => get_unit_for_device_type(device_type),
       "battery_range" => range_to_map(battery_range),
       "last_updated" => Calendar.strftime(DateTime.utc_now(), "%Y-%m-%d %H:%M:%S"),
       "selected" => false
