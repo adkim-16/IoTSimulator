@@ -20,11 +20,16 @@ defmodule IotSimulator.DeviceManager do
   # Initializes the DeviceManager state
   @impl true
   def init(_) do
-    # DeviceManager can handle multiple simulations, so don't set sim_id in state
-    # Each device will have its own sim_id from device_info
+    # Store sim_id from environment at initialization
+    # DeviceManager is per-simulation, so sim_id is constant for this instance
+    sim_id = System.get_env("SIMULATION_ID") || "unknown_simulation"
+
+    Logger.info("[DeviceManager] Initializing for simulation: #{sim_id}")
+
     # Start with 0 devices, let MQTT control the count
     {:ok,
      %{
+       sim_id: sim_id,
        device_count: 0,
        next_device_id: 1,
        devices: %{}
@@ -179,11 +184,14 @@ defmodule IotSimulator.DeviceManager do
     device_info =
       Enum.map(state.devices, fn {id, {_pid, info}} ->
         %{
+          sim_id: state.sim_id,
           id: id,
           status: "online",
           last_seen: info.last_seen,
           device_type: info.device_type,
-          location: info.location
+          location: info.location,
+          battery: info.battery,
+          frequency: info.frequency
         }
       end)
 
@@ -246,14 +254,9 @@ defmodule IotSimulator.DeviceManager do
       battery_percent = DeviceAttributes.generate_battery()
 
       # Build device_info for Device.start_link
-      # NOTE: sim_id needs to come from the incoming MQTT message, not from state
-      # For now, we'll extract it from the simulation_id in the topic, but we need to pass it through
-      # Since DeviceManager doesn't know which simulation this is for, we'll use a default
-      # This will be fixed by passing sim_id through the set_device_count call
-      sim_id = System.get_env("SIMULATION_ID") || "unknown_simulation"
-
+      # Use sim_id from state (set at init) - consistent across all devices
       device_info = %{
-        sim_id: sim_id,
+        sim_id: state.sim_id,
         id: id,
         last_seen: DateTime.utc_now(),
         device_type: device_type,
@@ -268,11 +271,14 @@ defmodule IotSimulator.DeviceManager do
       case Device.start_link(device_info) do
         {:ok, pid} ->
           Logger.info("[DeviceManager] Successfully started device #{id}")
-          # Store device info for status queries
+          # Store device info for status queries - keep structure consistent with device_info
           stored_info = %{
+            sim_id: state.sim_id,
             last_seen: DateTime.utc_now(),
             device_type: device_type,
-            location: location
+            location: location,
+            battery: battery_percent,
+            frequency: frequency_seconds
           }
 
           Map.put(acc, id, {pid, stored_info})

@@ -9,6 +9,7 @@ defmodule IotSimulator.Device do
 
   alias IotSimulator.MQTT.DeviceAttributes
   alias IotSimulator.MQTT.{Publisher, TopicManager}
+  alias IotSimulator.Models.ModelConfigs
 
   @min_interval 10_000
   @max_interval 30_000
@@ -41,6 +42,12 @@ defmodule IotSimulator.Device do
 
     Logger.info("[Device #{device_id}] Initializing with frequency: #{frequency_seconds}s (#{frequency_ms}ms), type: #{inspect(device_type)}")
 
+    # Retrieve simulation curve parameters based on device type
+    config = ModelConfigs.get(device_type)
+
+    # Give each device a unique phase offset for sine wave variation
+    phase = :rand.uniform() * 2 * :math.pi
+
     # Ensure frequency is stored as integer (atom key) in metadata
     # device_info already has atom keys from DeviceManager
     device_info_with_int_frequency = Map.put(device_info, :frequency, frequency_seconds)
@@ -52,7 +59,7 @@ defmodule IotSimulator.Device do
     # Schedule first value send at the correct frequency (don't send immediately)
     schedule_send(frequency_ms)
     Logger.info("[Device #{device_id}] Scheduled first value send in #{frequency_ms}ms (#{frequency_seconds}s)")
-    {:ok, %{id: device_id, metadata: device_info_with_int_frequency, metadata_sent: true}}
+    {:ok, %{id: device_id, metadata: device_info_with_int_frequency, metadata_sent: true, config: config, phase: phase, step: 0, frequency: frequency_seconds}}
   end
 
   # Returns a tuple for registering the device process via the Registry
@@ -67,26 +74,43 @@ defmodule IotSimulator.Device do
   # Reschedules the next send after publishing
   @impl true
   def handle_info(:send_data, state) do
-    value = :rand.uniform(100)
+    # Generate sensor value based on sine wave curve from ModelConfigs
+    config = state.config || ModelConfigs.get("default")
+    step = state.step || 0
+    phase = state.phase || 0
 
-    # Get frequency from metadata - it's stored as an integer (seconds)
-    # Access with Map.get to handle both atom and string keys
-    # Convert to milliseconds for scheduling
-    # Ensure we have a valid integer frequency
-    raw_frequency = Map.get(state.metadata, :frequency) || Map.get(state.metadata, "frequency")
+    # Calculate sine wave value: offset + amplitude * sin(frequency * step + phase)
+    sine_value = config.offset + config.amplitude * :math.sin(config.frequency * step + phase)
 
+    # Add random noise for realism
+    noise = (:rand.uniform() - 0.5) * config.noise_amplitude
+    noised_value = sine_value + noise
+
+    # Round to specified decimal places
+    value = Float.round(noised_value, config.decimals)
+
+    # Get frequency from state - it's stored directly in state as integer (seconds)
+    # Fallback to metadata if not in state (for backward compatibility)
     frequency_seconds =
-      case raw_frequency do
-        freq when is_integer(freq) and freq > 0 ->
-          freq
-        _ ->
-          Logger.warning("[Device #{state.id}] Invalid frequency in metadata: #{inspect(raw_frequency)}, metadata keys: #{inspect(Map.keys(state.metadata))}, using default 30s")
+      cond do
+        Map.has_key?(state, :frequency) && is_integer(state.frequency) && state.frequency > 0 ->
+          state.frequency
+        Map.has_key?(state, :metadata) ->
+          raw_frequency = Map.get(state.metadata, :frequency) || Map.get(state.metadata, "frequency")
+          case raw_frequency do
+            freq when is_integer(freq) and freq > 0 -> freq
+            _ ->
+              Logger.warning("[Device #{state.id}] Invalid frequency in state/metadata: #{inspect(raw_frequency)}, using default 30s")
+              30
+          end
+        true ->
+          Logger.warning("[Device #{state.id}] No frequency found in state, using default 30s")
           30
       end
 
     frequency_ms = frequency_seconds * 1000
 
-    Logger.info("[Device #{state.id}] Publishing value: #{value}, frequency: #{frequency_seconds}s (#{frequency_ms}ms), next send in #{frequency_ms}ms")
+    Logger.info("[Device #{state.id}] Publishing value: #{value}, using frequency: #{frequency_seconds}s (#{frequency_ms}ms), scheduling next send in #{frequency_ms}ms")
 
     # Only send VALUE - metadata should already be set from initial publish
     payload =
@@ -109,8 +133,18 @@ defmodule IotSimulator.Device do
     ## Reschedule the next data send at the correct frequency
     schedule_send(frequency_ms)
 
-    # Ensure state metadata still has correct frequency (preserve it)
-    updated_state = %{state | metadata: Map.put(state.metadata, :frequency, frequency_seconds)}
+    # Ensure state still has correct frequency (preserve it)
+    # Increment step counter for next sine wave calculation
+    # Preserve all state fields: config, phase, metadata_sent
+    updated_metadata = Map.put(state.metadata, :frequency, frequency_seconds)
+    updated_state = %{
+      state
+      | metadata: updated_metadata,
+        frequency: frequency_seconds,  # Store frequency directly in state for reliable access
+        step: step + 1,
+        config: config,
+        phase: phase
+    }
 
     {:noreply, updated_state}
   end
