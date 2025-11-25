@@ -35,15 +35,45 @@ defmodule AppWeb.DeviceControlLive.Toolbar do
         </div>
       <% end %>
 
-      <div class="mb-4 flex gap-6">
+      <div class="mb-4 flex flex-wrap gap-6">
         <div class="text-white text-lg font-medium">
           Number of Devices: <span class="text-blue-400 font-bold"><%= @device_count %></span>
         </div>
         <div class="text-white text-lg font-medium">
-          CPU Utilization: <span class="text-green-400 font-bold"><%= @cpu_utilization %>%</span>
+          CPU Utilization: <span class="text-green-400 font-bold">
+            <%= if @cpu_utilization do %>
+              <%= Float.round(@cpu_utilization, 1) %>%
+            <% else %>
+              0.0%
+            <% end %>
+          </span>
         </div>
         <div class="text-white text-lg font-medium">
-          RAM Utilization: <span class="text-emerald-400 font-bold"><%= @ram_utilization %>%</span>
+          RAM Utilization: <span class="text-emerald-400 font-bold">
+            <%= if @ram_utilization do %>
+              <%= Float.round(@ram_utilization, 1) %>%
+            <% else %>
+              0.0%
+            <% end %>
+          </span>
+        </div>
+        <div class="text-white text-lg font-medium">
+          Latency: <span class="text-purple-400 font-bold">
+            <%= if @latency_ms do %>
+              <%= Float.round(@latency_ms, 1) %>ms
+            <% else %>
+              0.0ms
+            <% end %>
+          </span>
+        </div>
+        <div class="text-white text-lg font-medium">
+          Messages/sec: <span class="text-orange-400 font-bold">
+            <%= if @messages_per_second do %>
+              <%= Float.round(@messages_per_second, 1) %>
+            <% else %>
+              0.0
+            <% end %>
+          </span>
         </div>
       </div>
     </div>

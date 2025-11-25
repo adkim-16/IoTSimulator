@@ -33,6 +33,10 @@ defmodule AppWeb.PerformanceLive do
         latest_value: nil,
         ram_samples: [],
         ram_latest_value: nil,
+        latency_samples: [],
+        latency_latest_value: nil,
+        mps_samples: [],
+        mps_latest_value: nil,
         last_sample_time: nil,
         metric_interval: @metric_interval
       )
@@ -119,10 +123,14 @@ defmodule AppWeb.PerformanceLive do
 
     cpu_value = SystemMetrics.get_cpu_utilization()
     ram_value = SystemMetrics.get_ram_utilization()
+    latency_value = SystemMetrics.get_message_latency(socket.assigns.simulation_id)
+    mps_value = SystemMetrics.get_messages_per_second(socket.assigns.simulation_id)
     timestamp = DateTime.utc_now()
 
     cpu_samples = append_sample(socket.assigns.samples, cpu_value, timestamp)
     ram_samples = append_sample(socket.assigns.ram_samples, ram_value, timestamp)
+    latency_samples = append_sample(socket.assigns.latency_samples, latency_value, timestamp)
+    mps_samples = append_sample(socket.assigns.mps_samples, mps_value, timestamp)
 
     {:noreply,
      socket
@@ -131,6 +139,10 @@ defmodule AppWeb.PerformanceLive do
        latest_value: cpu_value,
        ram_samples: ram_samples,
        ram_latest_value: ram_value,
+       latency_samples: latency_samples,
+       latency_latest_value: latency_value,
+       mps_samples: mps_samples,
+       mps_latest_value: mps_value,
        last_sample_time: timestamp
      )}
   end
@@ -309,6 +321,102 @@ defmodule AppWeb.PerformanceLive do
               </div>
             </div>
 
+            <div class="rounded-lg border border-gray-700 bg-gray-900/60 p-6">
+              <div class="flex justify-between items-center mb-4">
+                <div>
+                  <h2 class="text-xl font-semibold">Message Latency</h2>
+                  <p class="text-xs text-gray-400">Average time for message processing (milliseconds)</p>
+                </div>
+                <span class="text-sm text-gray-400">
+                  <%= if @latency_latest_value do %>
+                    Latest: <%= Float.round(@latency_latest_value, 1) %>ms
+                  <% else %>
+                    Waiting for samples…
+                  <% end %>
+                </span>
+              </div>
+              <div class="h-72 rounded bg-gray-800 border border-gray-700 flex items-center justify-center">
+                <%= if Enum.empty?(@latency_samples) do %>
+                  <span class="text-gray-500 text-sm">Collecting latency samples…</span>
+                <% else %>
+                  <svg viewBox="0 0 600 240" preserveAspectRatio="none" class="w-full h-full">
+                    <g transform="translate(0,20)">
+                      <rect width="600" height="200" fill="none" stroke="#1f2937" stroke-width="1" />
+                      <%= for tick <- 0..4 do %>
+                        <% max_latency = max_value(@latency_samples) %>
+                        <% value = max_latency - (tick * max_latency / 4) %>
+                        <% y = tick * 50 %>
+                        <line x1="0" x2="600" y1={y} y2={y} stroke="#374151" stroke-width="0.5" stroke-dasharray="4 6" />
+                        <text x="-5" y={y + 4} fill="#9ca3af" font-size="10" text-anchor="end">
+                          <%= Float.round(value, 0) %>ms
+                        </text>
+                      <% end %>
+                      <polyline
+                        fill="none"
+                        stroke="#a78bfa"
+                        stroke-width="2"
+                        stroke-linejoin="round"
+                        stroke-linecap="round"
+                        points={chart_points_scaled(@latency_samples, 600, 200)}
+                      />
+                      <text x="600" y="210" fill="#9ca3af" font-size="10" text-anchor="end">Time (most recent on the right)</text>
+                    </g>
+                  </svg>
+                <% end %>
+              </div>
+              <div class="mt-4 flex flex-wrap items-center gap-4 text-xs text-gray-400">
+                <span>Samples update every <%= @metric_interval / 1_000 %>s.</span>
+              </div>
+            </div>
+
+            <div class="rounded-lg border border-gray-700 bg-gray-900/60 p-6">
+              <div class="flex justify-between items-center mb-4">
+                <div>
+                  <h2 class="text-xl font-semibold">Messages Per Second</h2>
+                  <p class="text-xs text-gray-400">Throughput of message processing</p>
+                </div>
+                <span class="text-sm text-gray-400">
+                  <%= if @mps_latest_value do %>
+                    Latest: <%= Float.round(@mps_latest_value, 1) %> msg/s
+                  <% else %>
+                    Waiting for samples…
+                  <% end %>
+                </span>
+              </div>
+              <div class="h-72 rounded bg-gray-800 border border-gray-700 flex items-center justify-center">
+                <%= if Enum.empty?(@mps_samples) do %>
+                  <span class="text-gray-500 text-sm">Collecting throughput samples…</span>
+                <% else %>
+                  <svg viewBox="0 0 600 240" preserveAspectRatio="none" class="w-full h-full">
+                    <g transform="translate(0,20)">
+                      <rect width="600" height="200" fill="none" stroke="#1f2937" stroke-width="1" />
+                      <%= for tick <- 0..4 do %>
+                        <% max_mps = max_value(@mps_samples) %>
+                        <% value = max_mps - (tick * max_mps / 4) %>
+                        <% y = tick * 50 %>
+                        <line x1="0" x2="600" y1={y} y2={y} stroke="#374151" stroke-width="0.5" stroke-dasharray="4 6" />
+                        <text x="-5" y={y + 4} fill="#9ca3af" font-size="10" text-anchor="end">
+                          <%= Float.round(value, 0) %>
+                        </text>
+                      <% end %>
+                      <polyline
+                        fill="none"
+                        stroke="#fb923c"
+                        stroke-width="2"
+                        stroke-linejoin="round"
+                        stroke-linecap="round"
+                        points={chart_points_scaled(@mps_samples, 600, 200)}
+                      />
+                      <text x="600" y="210" fill="#9ca3af" font-size="10" text-anchor="end">Time (most recent on the right)</text>
+                    </g>
+                  </svg>
+                <% end %>
+              </div>
+              <div class="mt-4 flex flex-wrap items-center gap-4 text-xs text-gray-400">
+                <span>Samples update every <%= @metric_interval / 1_000 %>s.</span>
+              </div>
+            </div>
+
             <div class="rounded-lg border border-gray-700 bg-gray-900/60 p-6 space-y-4">
               <h3 class="text-lg font-semibold">Thresholds</h3>
               <form phx-submit="update_threshold" phx-change="update_threshold">
@@ -462,6 +570,40 @@ defmodule AppWeb.PerformanceLive do
       "#{Float.round(x, 2)},#{Float.round(y, 2)}"
     end)
     |> Enum.join(" ")
+  end
+
+  defp chart_points_scaled(samples, width, height) do
+    return_empty = fn -> "0,#{height}" end
+
+    case samples do
+      [] -> return_empty.()
+      _ ->
+        max_val = max_value(samples)
+
+        if max_val == 0 do
+          return_empty.()
+        else
+          max_index = max(length(samples) - 1, 1)
+
+          samples
+          |> Enum.with_index()
+          |> Enum.map(fn {%{value: value}, index} ->
+            x = if max_index == 0, do: 0, else: index / max_index * width
+            normalized = value / max_val
+            y = height - (normalized * height)
+            "#{Float.round(x, 2)},#{Float.round(y, 2)}"
+          end)
+          |> Enum.join(" ")
+        end
+    end
+  end
+
+  defp max_value([]), do: 1.0
+  defp max_value(samples) do
+    samples
+    |> Enum.map(& &1.value)
+    |> Enum.max()
+    |> max(1.0)
   end
 
   defp threshold_lines(%{warning: warning, critical: critical}) do
