@@ -864,11 +864,29 @@ defmodule AppBackend.Simulations.SimulationState do
         end
 
       timestamp when is_binary(timestamp) ->
-        case Integer.parse(timestamp) do
-          {ts, _} ->
-            calculate_message_latency(%{timestamp: ts}, arrival_time)
-          :error ->
-            nil
+        # Try parsing as ISO8601 string first (what IoT simulator sends)
+        case DateTime.from_iso8601(timestamp) do
+          {:ok, dt, _offset} ->
+            # Convert ISO8601 datetime to milliseconds
+            timestamp_ms = DateTime.to_unix(dt, :millisecond)
+            arrival_ms = DateTime.to_unix(arrival_time, :millisecond)
+            latency = arrival_ms - timestamp_ms
+
+            # Only return positive latencies that make sense (< 1 minute)
+            if latency > 0 and latency < 60_000 do
+              latency
+            else
+              nil
+            end
+
+          {:error, _} ->
+            # Fallback: try parsing as integer string
+            case Integer.parse(timestamp) do
+              {ts, _} ->
+                calculate_message_latency(%{timestamp: ts}, arrival_time)
+              :error ->
+                nil
+            end
         end
 
       _ ->
