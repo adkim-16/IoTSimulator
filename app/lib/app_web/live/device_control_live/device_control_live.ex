@@ -41,6 +41,8 @@ defmodule AppWeb.DeviceControlLive do
       |> assign(
         cpu_utilization: SystemMetrics.get_cpu_utilization(),
         ram_utilization: SystemMetrics.get_ram_utilization(),
+        latency_ms: SystemMetrics.get_message_latency(simulation_id),
+        messages_per_second: SystemMetrics.get_messages_per_second(simulation_id),
         page_visible: true,
         current_simulation_id: simulation_id
       )
@@ -106,8 +108,15 @@ defmodule AppWeb.DeviceControlLive do
   def handle_info(:update_cpu, socket) do
     cpu_utilization = SystemMetrics.get_cpu_utilization()
     ram_utilization = SystemMetrics.get_ram_utilization()
+    latency_ms = SystemMetrics.get_message_latency(socket.assigns.simulation_id)
+    messages_per_second = SystemMetrics.get_messages_per_second(socket.assigns.simulation_id)
     schedule_cpu_update()
-    {:noreply, assign(socket, cpu_utilization: cpu_utilization, ram_utilization: ram_utilization)}
+    {:noreply, assign(socket, 
+      cpu_utilization: cpu_utilization, 
+      ram_utilization: ram_utilization,
+      latency_ms: latency_ms,
+      messages_per_second: messages_per_second
+    )}
   end
 
   @impl true
@@ -251,19 +260,34 @@ defmodule AppWeb.DeviceControlLive do
             # Got state map directly - refresh from it
             socket
             |> State.handle_full_state_update(state)
-            |> assign(cpu_utilization: SystemMetrics.get_cpu_utilization(), ram_utilization: SystemMetrics.get_ram_utilization())
+            |> assign(
+              cpu_utilization: SystemMetrics.get_cpu_utilization(), 
+              ram_utilization: SystemMetrics.get_ram_utilization(),
+              latency_ms: SystemMetrics.get_message_latency(socket.assigns.simulation_id),
+              messages_per_second: SystemMetrics.get_messages_per_second(socket.assigns.simulation_id)
+            )
 
           {:error, _} ->
             # State not found, try loading initial state
             initial_state = State.load_initial_state(socket.assigns.simulation_id)
             socket
             |> State.handle_full_state_update(initial_state)
-            |> assign(cpu_utilization: SystemMetrics.get_cpu_utilization(), ram_utilization: SystemMetrics.get_ram_utilization())
+            |> assign(
+              cpu_utilization: SystemMetrics.get_cpu_utilization(), 
+              ram_utilization: SystemMetrics.get_ram_utilization(),
+              latency_ms: SystemMetrics.get_message_latency(socket.assigns.simulation_id),
+              messages_per_second: SystemMetrics.get_messages_per_second(socket.assigns.simulation_id)
+            )
 
           _ ->
             # Unknown format, keep current state
             socket
-            |> assign(cpu_utilization: SystemMetrics.get_cpu_utilization(), ram_utilization: SystemMetrics.get_ram_utilization())
+            |> assign(
+              cpu_utilization: SystemMetrics.get_cpu_utilization(), 
+              ram_utilization: SystemMetrics.get_ram_utilization(),
+              latency_ms: SystemMetrics.get_message_latency(socket.assigns.simulation_id),
+              messages_per_second: SystemMetrics.get_messages_per_second(socket.assigns.simulation_id)
+            )
         end
       else
         # Page became hidden, just update the flag (don't process updates while hidden)
@@ -290,6 +314,8 @@ defmodule AppWeb.DeviceControlLive do
         message={@message}
         cpu_utilization={@cpu_utilization}
         ram_utilization={@ram_utilization}
+        latency_ms={@latency_ms}
+        messages_per_second={@messages_per_second}
         running_simulations={@running_simulations}
         current_simulation_id={@simulation_id}
       />
