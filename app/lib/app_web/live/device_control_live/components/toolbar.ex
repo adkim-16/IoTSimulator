@@ -120,13 +120,13 @@ defmodule AppWeb.DeviceControlLive.Toolbar do
           </button>
 
           <%= if @show_actions_dropdown do %>
-            <div class="absolute right-0 mt-2 bg-gray-800 shadow-2xl z-50 rounded-lg border border-gray-600 min-w-56 overflow-hidden">
+            <div class="absolute right-0 mt-2 bg-gray-800 shadow-2xl z-50 rounded-lg border border-gray-600 min-w- overflow-hidden">
               <div class="absolute -top-2 right-4 w-4 h-4 bg-gray-800 border-l border-t border-gray-600 transform rotate-45"></div>
 
               <div class="py-1">
                 <button
                   phx-click="show_add_devices_modal"
-                  class="w-full px-4 py-3 text-left text-white hover:bg-gray-700 transition-colors flex items-center gap-3 group"
+                  class="w-full px-4 py-3 text-left text-white hover:bg-gray-700 transition-colors flex items-center gap-3 group whitespace-nowrap"
                 >
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="group-hover:text-blue-400 transition-colors">
                     <circle cx="12" cy="12" r="10"></circle>
@@ -136,9 +136,11 @@ defmodule AppWeb.DeviceControlLive.Toolbar do
                   <span>Add Devices</span>
                 </button>
 
+                <div class="border-t border-gray-600 my-1"></div>
+
                 <button
                   phx-click="select_all"
-                  class="w-full px-4 py-3 text-left text-white hover:bg-gray-700 transition-colors flex items-center gap-3 group"
+                  class="w-full px-4 py-3 text-left text-white hover:bg-gray-700 transition-colors flex items-center gap-3 group whitespace-nowrap"
                 >
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="group-hover:text-blue-400 transition-colors">
                     <polyline points="9 11 12 14 22 4"></polyline>
@@ -147,9 +149,11 @@ defmodule AppWeb.DeviceControlLive.Toolbar do
                   <span>Select All</span>
                 </button>
 
+                <div class="border-t border-gray-600 my-1"></div>
+
                 <button
                   phx-click="deselect_all"
-                  class="w-full px-4 py-3 text-left text-white hover:bg-gray-700 transition-colors flex items-center gap-3 group"
+                  class="w-full px-4 py-3 text-left text-white hover:bg-gray-700 transition-colors flex items-center gap-3 group whitespace-nowrap"
                 >
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="group-hover:text-blue-400 transition-colors">
                     <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
@@ -160,8 +164,47 @@ defmodule AppWeb.DeviceControlLive.Toolbar do
                 <div class="border-t border-gray-600 my-1"></div>
 
                 <button
+                  phx-click="toggle_on"
+                  class="w-full px-4 py-3 text-left text-white hover:bg-gray-700 transition-colors flex items-center gap-3 group whitespace-nowrap"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="group-hover:text-blue-400 transition-colors">
+                    <path d="M22 2 11 13"></path>
+                    <path d="M22 2 15 22 11 13 2 9 22 2Z"></path>
+                  </svg>
+                  <span>Toggle On</span>
+                </button>
+
+                <div class="border-t border-gray-600 my-1"></div>
+
+                <button
+                  phx-click="toggle_off"
+                  class="w-full px-4 py-3 text-left text-white hover:bg-gray-700 transition-colors flex items-center gap-3 group whitespace-nowrap"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="group-hover:text-blue-400 transition-colors">
+                    <path d="M22 2 11 13"></path>
+                    <path d="M22 2 15 22 11 13 2 9 22 2Z"></path>
+                  </svg>
+                  <span>Toggle Off</span>
+                </button>
+
+                <div class="border-t border-gray-600 my-1"></div>
+
+                <%!-- <button
+                  phx-click="show_control_modal"
+                  class="w-full px-4 py-3 text-left text-white hover:bg-gray-700 transition-colors flex items-center gap-3 group whitespace-nowrap"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="group-hover:text-blue-400 transition-colors">
+                    <path d="M22 2 11 13"></path>
+                    <path d="M22 2 15 22 11 13 2 9 22 2Z"></path>
+                  </svg>
+                  <span>Send Control Message</span>
+                </button>
+
+                <div class="border-t border-gray-600 my-1"></div> --%>
+
+                <button
                   phx-click="remove_selected_devices"
-                  class="w-full px-4 py-3 text-left text-red-400 hover:bg-red-900/20 hover:text-red-300 transition-colors flex items-center gap-3 group"
+                  class="w-full px-4 py-3 text-left text-red-400 hover:bg-red-900/20 hover:text-red-300 transition-colors flex items-center gap-3 group whitespace-nowrap"
                 >
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="group-hover:text-red-300 transition-colors">
                     <polyline points="3 6 5 6 21 6"></polyline>

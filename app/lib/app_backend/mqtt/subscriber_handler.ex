@@ -133,6 +133,30 @@ defmodule AppBackend.MQTT.SubscriberHandler do
     {:ok, state}
   end
 
+  # Handles control ACK messages from IoT Simulator
+  # Topic: simulations/{sim_id}/devices/{device_id}/control_ack
+  @impl true
+  def handle_message(["simulations", simulation_id, "devices", device_id, "control_ack"], payload, state) do
+    Logger.info("[MQTT Subscriber] Control ACK from simulation_#{simulation_id}, device_#{device_id}: #{payload}")
+
+    case Jason.decode(payload) do
+      {:ok, ack_data} ->
+        # Broadcast control ACK to device_updates topic so LiveView can handle it
+        Phoenix.PubSub.broadcast(
+          AppBackend.PubSub,
+          "device_updates:#{simulation_id}",
+          {:device_control_ack, device_id, ack_data}
+        )
+
+        Logger.info("[MQTT Subscriber] Broadcasted control ACK for device #{device_id}")
+
+      {:error, reason} ->
+        Logger.error("[MQTT Subscriber] Failed to parse control ACK: #{inspect(reason)}")
+    end
+
+    {:ok, state}
+  end
+
   # Fallback handler for other topics
   @impl true
   def handle_message(topic, payload, state) do

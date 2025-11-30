@@ -400,4 +400,74 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
         end
     end
   end
+
+  @doc """
+  Toggles on selected devices
+  """
+  def toggle_devices(socket, status) do
+    # Get all selected devices
+    selected_devices =
+      socket.assigns.device_value_map
+      |> Map.values()
+      |> Enum.filter(& &1["selected"])
+
+    if length(selected_devices) == 0 do
+      Phoenix.Component.assign(socket,
+        message: "No devices selected. Please select devices first.",
+        show_actions_dropdown: false
+      )
+    else
+      # Send control message to each selected device
+      Enum.each(selected_devices, fn device ->
+        device_id = device["id"]
+        Logger.info("[DeviceOperations] Sending control (#{status}) to device #{device_id}")
+
+        AppBackend.MQTT.Publisher.send_control_message(
+          socket.assigns.simulation_id,
+          device_id,
+          status
+        )
+      end)
+
+      Phoenix.Component.assign(socket,
+        message: "Control message sent to #{length(selected_devices)} device(s). Waiting for acknowledgments...",
+        show_actions_dropdown: false
+      )
+    end
+  end
+
+  # @doc """
+  # Sends a control message to selected devices
+  # """
+  # def send_control_message(socket, payload) do
+  #   # Get all selected devices
+  #   selected_devices =
+  #     socket.assigns.device_value_map
+  #     |> Map.values()
+  #     |> Enum.filter(& &1["selected"])
+
+  #   if length(selected_devices) == 0 do
+  #     Phoenix.Component.assign(socket,
+  #       message: "No devices selected. Please select devices first.",
+  #       show_actions_dropdown: false
+  #     )
+  #   else
+  #     # Send control message to each selected device
+  #     Enum.each(selected_devices, fn device ->
+  #       device_id = device["id"]
+  #       Logger.info("[DeviceOperations] Sending control to device #{device_id}")
+
+  #       AppBackend.MQTT.Publisher.send_control_message(
+  #         socket.assigns.simulation_id,
+  #         device_id,
+  #         payload
+  #       )
+  #     end)
+
+  #     Phoenix.Component.assign(socket,
+  #       message: "Control message sent to #{length(selected_devices)} device(s). Waiting for acknowledgments...",
+  #       show_actions_dropdown: false
+  #     )
+  #   end
+  # end
 end

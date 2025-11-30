@@ -30,7 +30,8 @@ defmodule AppBackend.MQTT.Subscriber do
 
     # Add subscription to device metadata topics (wildcard pattern matches all simulations)
     metadata_subscription = {TopicManager.device_metadata_topic_pattern(), 0}
-    all_subs = subs ++ [metadata_subscription]
+    control_ack_subscription = {TopicManager.device_control_ack_topic_pattern(), 1}
+    all_subs = subs ++ [metadata_subscription, control_ack_subscription]
 
     {:ok, _pid} =
       Tortoise.Connection.start_link(

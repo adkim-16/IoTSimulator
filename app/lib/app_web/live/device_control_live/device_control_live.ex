@@ -14,7 +14,8 @@ defmodule AppWeb.DeviceControlLive do
     FilterModal,
     DeviceTable,
     PaginationControls,
-    AddDevicesModal
+    AddDevicesModal,
+    ControlModal
   }
 
   require Logger
@@ -27,7 +28,9 @@ defmodule AppWeb.DeviceControlLive do
     if connected?(socket) do
       Phoenix.PubSub.subscribe(AppBackend.PubSub, "simulation_state:#{simulation_id}")
       Phoenix.PubSub.subscribe(AppBackend.PubSub, "simulations")
+      Phoenix.PubSub.subscribe(AppBackend.PubSub, "device_updates:#{simulation_id}")
       Logger.info("[DeviceControlLive] Subscribing to simulation_state:#{simulation_id}")
+      Logger.info("[DeviceControlLive] Subscribing to device_updates:#{simulation_id}")
       schedule_cpu_update()
     end
 
@@ -42,7 +45,10 @@ defmodule AppWeb.DeviceControlLive do
         cpu_utilization: SystemMetrics.get_cpu_utilization(),
         ram_utilization: SystemMetrics.get_ram_utilization(),
         page_visible: true,
-        current_simulation_id: simulation_id
+        current_simulation_id: simulation_id,
+        # show_control_modal: false,
+        control_command: "",
+        control_value: ""
       )
 
     Logger.info("[DeviceControlLive] Mounted with #{length(initial_state.device_value_list)} devices")
@@ -113,6 +119,23 @@ defmodule AppWeb.DeviceControlLive do
   @impl true
   def handle_info({:simulation_status_changed, _simulation_id, _status}, socket) do
     {:noreply, State.update_running_simulations(socket)}
+  end
+
+  @impl true
+  def handle_info({:device_control_ack, device_id, ack_data}, socket) do
+    Logger.info("[DeviceControlLive] Received control ACK from device #{device_id}: #{inspect(ack_data)}")
+
+    status = Map.get(ack_data, "status", "unknown")
+    message_text = Map.get(ack_data, "message", "")
+    command = Map.get(ack_data, "command", %{})
+
+    message = case status do
+      "success" -> "✓ Device #{device_id}: #{message_text}"
+      "error" -> "✗ Device #{device_id} error: #{Map.get(ack_data, "error", "Unknown error")}"
+      _ -> "Device #{device_id}: #{status}"
+    end
+
+    {:noreply, assign(socket, message: message)}
   end
 
   @impl true
@@ -279,6 +302,72 @@ defmodule AppWeb.DeviceControlLive do
   end
 
   @impl true
+  def handle_event("toggle_on", _params, socket) do
+    status = Jason.encode!("on")
+    DeviceOperations.toggle_devices(socket, status)
+    socket = assign(socket, show_actions_dropdown: false)
+    {:noreply, socket}
+  end
+
+    @impl true
+  def handle_event("toggle_off", _params, socket) do
+    status = Jason.encode!("off")
+    DeviceOperations.toggle_devices(socket, status)
+    socket = assign(socket, show_actions_dropdown: false)
+    {:noreply, socket}
+  end
+
+  # @impl true
+  # def handle_event("show_control_modal", _params, socket) do
+  #   {:noreply, assign(socket, show_control_modal: true, show_actions_dropdown: false)}
+  # end
+
+  # @impl true
+  # def handle_event("close_control_modal", _params, socket) do
+  #   {:noreply, assign(socket, show_control_modal: false, control_command: "", control_value: "")}
+  # end
+
+  # @impl true
+  # def handle_event("send_control_message", params, socket) do
+  #   command = Map.get(params, "command", "") |> String.trim()
+  #   value = Map.get(params, "value", "") |> String.trim()
+
+  #   if command == "" do
+  #     {:noreply, assign(socket, message: "Please enter a command")}
+  #   else
+  #     payload = %{
+  #       "command" => command,
+  #       "value" => value,
+  #       "timestamp" => DateTime.utc_now() |> DateTime.to_iso8601()
+  #     }
+
+  #     updated_socket = DeviceOperations.send_control_message(socket, payload)
+
+  #     {:noreply, assign(updated_socket, show_control_modal: false, control_command: "", control_value: "")}
+  #   end
+  # end
+
+  @impl true
+  def handle_event("send_control_message", params, socket) do
+    command = Map.get(params, "command", "") |> String.trim()
+    value = Map.get(params, "value", "") |> String.trim()
+
+    if command == "" do
+      {:noreply, assign(socket, message: "Please enter a command")}
+    else
+      payload = %{
+        "command" => command,
+        "value" => value,
+        "timestamp" => DateTime.utc_now() |> DateTime.to_iso8601()
+      }
+
+      updated_socket = DeviceOperations.send_control_message(socket, payload)
+
+      {:noreply, assign(updated_socket, show_control_modal: false, control_command: "", control_value: "")}
+    end
+  end
+
+  @impl true
   def render(assigns) do
     ~H"""
     <div id="device-control-page" phx-hook="PageVisibility" phx-click="close_dropdown">
@@ -321,6 +410,12 @@ defmodule AppWeb.DeviceControlLive do
         device_models={@device_models}
         add_device_quantities={@add_device_quantities}
       />
+
+      <%!-- <ControlModal.render
+        show_control_modal={@show_control_modal}
+        control_command={@control_command}
+        control_value={@control_value}
+      /> --%>
     </div>
     """
   end

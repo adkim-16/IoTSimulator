@@ -108,14 +108,60 @@ defmodule IotSimulator.MQTT.SubscriberHandler do
     {:ok, state}
   end
 
-  # Handles device control messages (To be implemented)
+  # Handles device control messages from backend
+  # Topic: simulations/{sim_id}/devices/{device_id}/control
   @impl true
-  def handle_message(["iot", "devices", simulation_id, device_id], payload, state) do
-    Logger.info(
-      "[Device] Received message for simulation_#{simulation_id} device_#{device_id}: #{payload}"
-    )
+  def handle_message(["simulations", sim_id, "devices", device_id, "control"], payload, state) do
+    Logger.info("[Control] Received control for simulation_#{sim_id}, device_#{device_id}: #{payload}")
 
-    # Handle device control messages
+    case Jason.decode(payload) do
+      {:ok, command} ->
+        Logger.info("[Control] Decoded command: #{inspect(command)}")
+
+        # TODO: Process the command here
+        # For now, just acknowledge receipt
+
+        # Send ACK back to backend
+        ack_topic = IotSimulator.MQTT.TopicManager.device_control_ack_topic(sim_id, device_id)
+
+        ack_payload = Jason.encode!(%{
+          status: "success",
+          device_id: device_id,
+          simulation_id: sim_id,
+          command: command,
+          timestamp: DateTime.utc_now() |> DateTime.to_iso8601(),
+          message: "Command received and processed"
+        })
+
+        Logger.info("[Control] Sending ACK to topic: #{ack_topic}")
+
+        # Publish ACK using the simulator's publisher
+        case IotSimulator.MQTT.Publisher.publish(ack_topic, ack_payload) do
+          :ok ->
+            Logger.info("[Control] ACK sent successfully")
+          {:ok, _ref} ->
+            Logger.info("[Control] ACK sent successfully")
+          {:error, reason} ->
+            Logger.error("[Control] Failed to send ACK: #{inspect(reason)}")
+        end
+
+      {:error, reason} ->
+        Logger.error("[Control] Failed to parse control command: #{inspect(reason)}")
+
+        # Send error ACK
+        ack_topic = IotSimulator.MQTT.TopicManager.device_control_ack_topic(sim_id, device_id)
+
+        error_payload = Jason.encode!(%{
+          status: "error",
+          device_id: device_id,
+          simulation_id: sim_id,
+          error: "Failed to parse command: #{inspect(reason)}",
+          timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
+        })
+
+        IotSimulator.MQTT.Publisher.publish(ack_topic, error_payload)
+    end
+
     {:ok, state}
   end
 
