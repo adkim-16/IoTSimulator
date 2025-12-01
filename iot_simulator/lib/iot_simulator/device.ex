@@ -57,15 +57,16 @@ defmodule IotSimulator.Device do
     publish_metadata(device_id, device_info)
 
     # Schedule first value send at the correct frequency (don't send immediately)
-    schedule_send(frequency_ms)
+    timer = schedule_send(frequency_ms)
     Logger.info("[Device #{device_id}] Scheduled first value send in #{frequency_ms}ms (#{frequency_seconds}s)")
-    {:ok, %{id: device_id, metadata: device_info_with_int_frequency, metadata_sent: true, config: config, phase: phase, step: 0, frequency: frequency_seconds}}
+    {:ok, %{id: device_id, metadata: device_info_with_int_frequency, metadata_sent: true, config: config, phase: phase, step: 0, frequency: frequency_seconds, send_timer: timer}}
   end
 
   # Returns a tuple for registering the device process via the Registry
   defp via_tuple(id), do: {:via, Registry, {IotSimulator.DeviceRegistry, id}}
 
   # Schedules the next data send after the specified interval
+  # Returns the timer reference
   defp schedule_send(interval_ms) do
     Process.send_after(self(), :send_data, interval_ms)
   end
@@ -131,7 +132,7 @@ defmodule IotSimulator.Device do
     )
 
     ## Reschedule the next data send at the correct frequency
-    schedule_send(frequency_ms)
+    timer = schedule_send(frequency_ms)
 
     # Ensure state still has correct frequency (preserve it)
     # Increment step counter for next sine wave calculation
@@ -143,7 +144,8 @@ defmodule IotSimulator.Device do
         frequency: frequency_seconds,  # Store frequency directly in state for reliable access
         step: step + 1,
         config: config,
-        phase: phase
+        phase: phase,
+        send_timer: timer
     }
 
     {:noreply, updated_state}
@@ -208,5 +210,147 @@ defmodule IotSimulator.Device do
   """
   def count_running_devices do
     Registry.count(IotSimulator.DeviceRegistry)
+  end
+
+  @doc """
+  Control device status (on/off)
+  """
+  def set_status(device_id, status) when status in ["on", "off"] do
+    case Registry.lookup(IotSimulator.DeviceRegistry, device_id) do
+      [{pid, _}] ->
+        GenServer.cast(pid, {:set_status, status})
+        :ok
+      [] ->
+        {:error, :device_not_found}
+    end
+  end
+
+  @doc """
+  Update device frequency
+  """
+  def update_frequency(device_id, frequency_seconds) when is_integer(frequency_seconds) and frequency_seconds > 0 do
+    case Registry.lookup(IotSimulator.DeviceRegistry, device_id) do
+      [{pid, _}] ->
+        GenServer.cast(pid, {:update_frequency, frequency_seconds})
+        :ok
+      [] ->
+        {:error, :device_not_found}
+    end
+  end
+
+  @doc """
+  Reset device (turn off, set value to 0, reset frequency to 10s)
+  """
+  def reset_device(device_id) do
+    case Registry.lookup(IotSimulator.DeviceRegistry, device_id) do
+      [{pid, _}] ->
+        GenServer.cast(pid, {:reset_device})
+        :ok
+      [] ->
+        {:error, :device_not_found}
+    end
+  end
+
+  # Handle status change (on/off)
+  @impl true
+  def handle_cast({:set_status, status}, state) do
+    Logger.info("[Device #{state.id}] Setting status to: #{status}")
+
+    # Update metadata with new status
+    status_emoji = if status == "on", do: "🌐 Online", else: "🔴 Offline"
+    updated_metadata = Map.put(state.metadata, :status, status_emoji)
+
+    # If turning off, cancel scheduled sends
+    new_state =
+      if status == "off" do
+        # Cancel any pending sends
+        if state.send_timer do
+          Process.cancel_timer(state.send_timer)
+        end
+        %{state | metadata: updated_metadata, send_timer: nil}
+      else
+        # If turning on and no timer exists, schedule a send
+        timer =
+          if is_nil(state.send_timer) do
+            frequency_ms = state.frequency * 1000
+            schedule_send(frequency_ms)
+          else
+            state.send_timer
+          end
+        %{state | metadata: updated_metadata, send_timer: timer}
+      end
+
+    # Publish updated metadata
+    publish_metadata(state.id, updated_metadata)
+
+    {:noreply, new_state}
+  end
+
+  # Handle frequency update
+  @impl true
+  def handle_cast({:update_frequency, frequency_seconds}, state) do
+    Logger.info("[Device #{state.id}] Updating frequency to: #{frequency_seconds}s")
+
+    frequency_ms = frequency_seconds * 1000
+
+    # Cancel existing timer
+    if state.send_timer do
+      Process.cancel_timer(state.send_timer)
+    end
+
+    # Update metadata and state
+    updated_metadata = Map.put(state.metadata, :frequency, frequency_seconds)
+
+    # Schedule next send with new frequency (only if device is on)
+    timer =
+      if Map.get(state.metadata, :status) == "🌐 Online" do
+        schedule_send(frequency_ms)
+      else
+        nil
+      end
+
+    new_state = %{
+      state
+      | frequency: frequency_seconds,
+        metadata: updated_metadata,
+        send_timer: timer
+    }
+
+    # Publish updated metadata
+    publish_metadata(state.id, updated_metadata)
+
+    {:noreply, new_state}
+  end
+
+  # Handle device reset
+  @impl true
+  def handle_cast({:reset_device}, state) do
+    Logger.info("[Device #{state.id}] Resetting device")
+
+    # Cancel any pending sends
+    if state.send_timer do
+      Process.cancel_timer(state.send_timer)
+    end
+
+    # Reset to defaults: off, frequency 10s
+    default_frequency = 10
+    default_frequency_ms = default_frequency * 1000
+    updated_metadata =
+      state.metadata
+      |> Map.put(:status, "🔴 Offline")
+      |> Map.put(:frequency, default_frequency)
+
+    new_state = %{
+      state
+      | frequency: default_frequency,
+        metadata: updated_metadata,
+        send_timer: nil,
+        step: 0
+    }
+
+    # Publish updated metadata
+    publish_metadata(state.id, updated_metadata)
+
+    {:noreply, new_state}
   end
 end

@@ -156,33 +156,72 @@ defmodule IotSimulator.MQTT.SubscriberHandler do
   end
 
   defp handle_device_control(sim_id, device_id, %{"command" => "on"}) do
-    AppBackend.Simulations.SimulationState.handle_control_message(sim_id, device_id, %{"status" => "on"})
-    {:ok, "Device turned on"}
+    device_id_int = parse_device_id(device_id)
+
+    case IotSimulator.Device.set_status(device_id_int, "on") do
+      :ok ->
+        Logger.info("[Control] Device #{device_id} turned on")
+        {:ok, "Device turned on"}
+      {:error, reason} ->
+        Logger.error("[Control] Failed to turn on device #{device_id}: #{inspect(reason)}")
+        {:error, "Failed to turn on device: #{inspect(reason)}"}
+    end
   end
 
   defp handle_device_control(sim_id, device_id, %{"command" => "off"}) do
-    AppBackend.Simulations.SimulationState.handle_control_message(sim_id, device_id, %{"status" => "off"})
-    {:ok, "Device turned off"}
+    device_id_int = parse_device_id(device_id)
+
+    case IotSimulator.Device.set_status(device_id_int, "off") do
+      :ok ->
+        Logger.info("[Control] Device #{device_id} turned off")
+        {:ok, "Device turned off"}
+      {:error, reason} ->
+        Logger.error("[Control] Failed to turn off device #{device_id}: #{inspect(reason)}")
+        {:error, "Failed to turn off device: #{inspect(reason)}"}
+    end
   end
 
   defp handle_device_control(sim_id, device_id, %{"command" => "reset"}) do
-    AppBackend.Simulations.SimulationState.handle_control_message(sim_id, device_id, %{
-      "status" => "off",
-      "value" => 0,
-      "frequency" => 10
-    })
-    {:ok, "Device reset"}
+    device_id_int = parse_device_id(device_id)
+
+    case IotSimulator.Device.reset_device(device_id_int) do
+      :ok ->
+        Logger.info("[Control] Device #{device_id} reset")
+        {:ok, "Device reset"}
+      {:error, reason} ->
+        Logger.error("[Control] Failed to reset device #{device_id}: #{inspect(reason)}")
+        {:error, "Failed to reset device: #{inspect(reason)}"}
+    end
   end
 
   defp handle_device_control(sim_id, device_id, %{"command" => "config_freq", "interval" => interval})
       when is_integer(interval) and interval > 0 and interval <= 3600 do
-    AppBackend.Simulations.SimulationState.handle_control_message(sim_id, device_id, %{"frequency" => interval})
-    {:ok, "Frequency updated to #{interval} seconds"}
+    device_id_int = parse_device_id(device_id)
+
+    case IotSimulator.Device.update_frequency(device_id_int, interval) do
+      :ok ->
+        Logger.info("[Control] Device #{device_id} frequency updated to #{interval}s")
+        {:ok, "Frequency updated to #{interval} seconds"}
+      {:error, reason} ->
+        Logger.error("[Control] Failed to update frequency for device #{device_id}: #{inspect(reason)}")
+        {:error, "Failed to update frequency: #{inspect(reason)}"}
+    end
   end
 
   defp handle_device_control(_sim_id, _device_id, command) do
     {:error, "Unknown or invalid command: #{inspect(command)}"}
   end
+
+  # Helper to parse device_id (can be string or integer)
+  defp parse_device_id(device_id) when is_binary(device_id) do
+    case Integer.parse(device_id) do
+      {id, _} -> id
+      :error -> device_id
+    end
+  end
+
+  defp parse_device_id(device_id) when is_integer(device_id), do: device_id
+  defp parse_device_id(device_id), do: device_id
 
   @impl true
   def handle_message(topic, payload, state) do

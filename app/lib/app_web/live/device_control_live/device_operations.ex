@@ -410,6 +410,15 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
     Enum.each(get_selected_devices(socket), fn device_id ->
       payload = Publisher.build_control_payload(action)
       Publisher.send_control_message(sim_id, device_id, payload)
+
+      # Also update backend state optimistically
+      status_map = case action do
+        :on -> %{"status" => "🌐 Online"}
+        :off -> %{"status" => "🔴 Offline"}
+        :reset -> %{"status" => "🔴 Offline", "value" => 0, "frequency" => 10}
+      end
+
+      SimulationState.update_device(sim_id, device_id, status_map)
     end)
 
     socket
@@ -421,6 +430,9 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
     Enum.each(get_selected_devices(socket), fn device_id ->
       payload = Publisher.build_control_payload(:config_freq, seconds)
       Publisher.send_control_message(sim_id, device_id, payload)
+
+      # Also update backend state optimistically
+      SimulationState.update_device(sim_id, device_id, %{"frequency" => seconds})
     end)
 
     socket
