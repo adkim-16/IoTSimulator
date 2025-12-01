@@ -15,7 +15,7 @@ defmodule AppWeb.DeviceControlLive do
     DeviceTable,
     PaginationControls,
     AddDevicesModal,
-    ControlModal
+    FrequencyModal
   }
 
   require Logger
@@ -46,7 +46,8 @@ defmodule AppWeb.DeviceControlLive do
         ram_utilization: SystemMetrics.get_ram_utilization(),
         page_visible: true,
         current_simulation_id: simulation_id,
-        # show_control_modal: false,
+        show_frequency_modal: false,
+        frequency_input: "",
         control_command: "",
         control_value: ""
       )
@@ -301,31 +302,80 @@ defmodule AppWeb.DeviceControlLive do
     {:noreply, DeviceOperations.save_simulation(socket)}
   end
 
+  # @impl true
+  # def handle_event("toggle_on", _params, socket) do
+  #   status = Jason.encode!("on")
+  #   DeviceOperations.toggle_devices(socket, status)
+  #   socket = assign(socket, show_actions_dropdown: false)
+  #   {:noreply, socket}
+  # end
+
+  #   @impl true
+  # def handle_event("toggle_off", _params, socket) do
+  #   status = Jason.encode!("off")
+  #   DeviceOperations.toggle_devices(socket, status)
+  #   socket = assign(socket, show_actions_dropdown: false)
+  #   {:noreply, socket}
+  # end
+
   @impl true
   def handle_event("toggle_on", _params, socket) do
-    status = Jason.encode!("on")
-    DeviceOperations.toggle_devices(socket, status)
-    socket = assign(socket, show_actions_dropdown: false)
-    {:noreply, socket}
+    {:noreply,
+    socket
+    |> assign(show_actions_dropdown: false)
+    |> DeviceOperations.toggle_devices(:on)}
   end
 
-    @impl true
+  @impl true
   def handle_event("toggle_off", _params, socket) do
-    status = Jason.encode!("off")
-    DeviceOperations.toggle_devices(socket, status)
-    socket = assign(socket, show_actions_dropdown: false)
-    {:noreply, socket}
+    {:noreply,
+    socket
+    |> assign(show_actions_dropdown: false)
+    |> DeviceOperations.toggle_devices(:off)}
   end
 
-  # @impl true
-  # def handle_event("show_control_modal", _params, socket) do
-  #   {:noreply, assign(socket, show_control_modal: true, show_actions_dropdown: false)}
-  # end
+  @impl true
+  def handle_event("configure_frequency", %{"seconds" => seconds_str}, socket) do
+    case Integer.parse(seconds_str) do
+      {seconds, ""} when seconds > 0 ->
+        {:noreply,
+        socket
+        |> assign(show_actions_dropdown: false, show_frequency_modal: false, frequency_input: "")
+        |> DeviceOperations.configure_frequency(seconds)}
 
-  # @impl true
-  # def handle_event("close_control_modal", _params, socket) do
-  #   {:noreply, assign(socket, show_control_modal: false, control_command: "", control_value: "")}
-  # end
+      _ ->
+        {:noreply,
+        assign(socket,
+          message: "Invalid frequency value",
+          show_frequency_modal: false,
+          frequency_input: ""
+        )}
+    end
+  end
+
+  @impl true
+  def handle_event("reset_devices", _params, socket) do
+    {:noreply,
+    socket
+    |> assign(show_actions_dropdown: false)
+    |> DeviceOperations.reset_devices()}
+  end
+
+  @impl true
+  def handle_event("show_frequency_modal", _params, socket) do
+    {:noreply,
+    socket
+    |> assign(show_frequency_modal: true, show_actions_dropdown: false)
+    |> assign(frequency_input: "")}  # initialize input
+  end
+
+  @impl true
+  def handle_event("close_frequency_modal", _params, socket) do
+    {:noreply,
+    socket
+    |> assign(show_frequency_modal: false)
+    |> assign(frequency_input: "")}  # reset input
+  end
 
   # @impl true
   # def handle_event("send_control_message", params, socket) do
@@ -343,7 +393,7 @@ defmodule AppWeb.DeviceControlLive do
 
   #     updated_socket = DeviceOperations.send_control_message(socket, payload)
 
-  #     {:noreply, assign(updated_socket, show_control_modal: false, control_command: "", control_value: "")}
+  #     {:noreply, assign(updated_socket, show_frequency_modal: false, control_command: "", control_value: "")}
   #   end
   # end
 
@@ -363,7 +413,7 @@ defmodule AppWeb.DeviceControlLive do
 
       updated_socket = DeviceOperations.send_control_message(socket, payload)
 
-      {:noreply, assign(updated_socket, show_control_modal: false, control_command: "", control_value: "")}
+      {:noreply, assign(updated_socket, show_frequency_modal: false, control_command: "", control_value: "")}
     end
   end
 
@@ -411,11 +461,10 @@ defmodule AppWeb.DeviceControlLive do
         add_device_quantities={@add_device_quantities}
       />
 
-      <%!-- <ControlModal.render
-        show_control_modal={@show_control_modal}
-        control_command={@control_command}
-        control_value={@control_value}
-      /> --%>
+      <FrequencyModal.render
+        show_frequency_modal={@show_frequency_modal}
+        frequency_input={@frequency_input}
+      />
     </div>
     """
   end

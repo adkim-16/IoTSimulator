@@ -83,6 +83,35 @@ defmodule AppBackend.Simulations.SimulationState do
     GenServer.cast(via_tuple(sim_id), {:remove_devices_and_renumber, device_ids_to_remove})
   end
 
+  def handle_control_message(sim_id, device_id, %{"command" => "on"}) do
+    update_device(sim_id, device_id, %{"status" => "on"})
+    {:ok, "Device turned on"}
+  end
+
+  def handle_control_message(sim_id, device_id, %{"command" => "off"}) do
+    update_device(sim_id, device_id, %{"status" => "off"})
+    {:ok, "Device turned off"}
+  end
+
+  def handle_control_message(sim_id, device_id, %{"command" => "reset"}) do
+    update_device(sim_id, device_id, %{
+      "status" => "off",
+      "value" => 0,
+      "frequency" => 10
+    })
+    {:ok, "Device reset"}
+  end
+
+  def handle_control_message(sim_id, device_id, %{"command" => "config_freq", "interval" => interval})
+      when is_integer(interval) and interval > 0 and interval <= 3600 do
+    update_device(sim_id, device_id, %{"frequency" => interval})
+    {:ok, "Frequency updated to #{interval} seconds"}
+  end
+
+  def handle_control_message(_sim_id, _device_id, command) do
+    {:error, "Unknown or invalid command: #{inspect(command)}"}
+  end
+
   def simulation_exists?(simulation_id) do
     sim_id = normalize_simulation_id(simulation_id)
 
@@ -164,6 +193,8 @@ defmodule AppBackend.Simulations.SimulationState do
   def handle_cast({:update_device, device_id, device_data}, state) do
     device_id_str = to_string(device_id)
 
+    Logger.info("[SimulationState] Updating device #{device_id_str} with #{inspect(device_data)}")
+
     updated_device =
       Map.merge(
         Map.get(state.device_value_map, device_id_str, %{"id" => device_id_str}),
@@ -183,6 +214,8 @@ defmodule AppBackend.Simulations.SimulationState do
         device_value_list: updated_list,
         last_updated: DateTime.utc_now()
     }
+
+    Logger.info("[SimulationState] Device #{device_id_str} successfully updated. New state: #{inspect(updated_device)}")
 
     # Broadcast state change to all connected LiveViews
     Phoenix.PubSub.broadcast(

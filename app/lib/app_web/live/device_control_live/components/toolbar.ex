@@ -168,8 +168,7 @@ defmodule AppWeb.DeviceControlLive.Toolbar do
                   class="w-full px-4 py-3 text-left text-white hover:bg-gray-700 transition-colors flex items-center gap-3 group whitespace-nowrap"
                 >
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="group-hover:text-blue-400 transition-colors">
-                    <path d="M22 2 11 13"></path>
-                    <path d="M22 2 15 22 11 13 2 9 22 2Z"></path>
+                    <circle cx="12" cy="12" r="9" />
                   </svg>
                   <span>Toggle On</span>
                 </button>
@@ -181,10 +180,22 @@ defmodule AppWeb.DeviceControlLive.Toolbar do
                   class="w-full px-4 py-3 text-left text-white hover:bg-gray-700 transition-colors flex items-center gap-3 group whitespace-nowrap"
                 >
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="group-hover:text-blue-400 transition-colors">
-                    <path d="M22 2 11 13"></path>
-                    <path d="M22 2 15 22 11 13 2 9 22 2Z"></path>
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                    <line x1="18" y1="6" x2="6" y2="18" />
                   </svg>
                   <span>Toggle Off</span>
+                </button>
+
+                <div class="border-t border-gray-600 my-1"></div>
+
+                <button
+                  phx-click="show_frequency_modal"
+                  class="w-full px-4 py-3 text-left text-white hover:bg-gray-700 transition-colors flex items-center gap-3 group whitespace-nowrap"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="group-hover:text-blue-400 transition-colors">
+                    <path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm7.94-4.06a1 1 0 0 0 0-1.38l-1.42-1.42.3-2a1 1 0 0 0-.78-1.13l-2-.3-1.42-1.42a1 1 0 0 0-1.38 0L12 4.06l-1.24-.85a1 1 0 0 0-1.38 0L8 4.63l-2 .3a1 1 0 0 0-.78 1.13l.3 2-1.42 1.42a1 1 0 0 0 0 1.38L5.5 12l-.85 1.24a1 1 0 0 0 0 1.38l1.42 1.42-.3 2a1 1 0 0 0 .78 1.13l2 .3 1.42 1.42a1 1 0 0 0 1.38 0L12 19.94l1.24.85a1 1 0 0 0 1.38 0l1.42-1.42 2-.3a1 1 0 0 0 .78-1.13l-.3-2 1.42-1.42a1 1 0 0 0 0-1.38L19.5 12l.85-1.24Z"/>
+                  </svg>
+                  <span>Configure Frequency</span>
                 </button>
 
                 <div class="border-t border-gray-600 my-1"></div>

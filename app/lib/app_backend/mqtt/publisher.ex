@@ -160,7 +160,11 @@ defmodule AppBackend.MQTT.Publisher do
   end
 
   def build_control_payload(:config_freq, seconds) do
-    %{command: "config_freq", interval: seconds}
+    %{
+      command: "config_freq",
+      interval: seconds,
+      timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
+    }
   end
 
   def build_control_payload(:on) do
@@ -172,7 +176,10 @@ defmodule AppBackend.MQTT.Publisher do
   end
 
   def build_control_payload(:reset) do
-    %{command: "reset"}
+    %{
+      command: "reset",
+      timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
+    }
   end
 
   # Retrieves the MQTT broker host name from environment variables or defaults

@@ -404,37 +404,70 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
   @doc """
   Toggles on selected devices
   """
-  def toggle_devices(socket, status) do
-    # Get all selected devices
-    selected_devices =
-      socket.assigns.device_value_map
-      |> Map.values()
-      |> Enum.filter(& &1["selected"])
+  def toggle_devices(socket, action) when action in [:on, :off, :reset] do
+    sim_id = socket.assigns.simulation_id
 
-    if length(selected_devices) == 0 do
-      Phoenix.Component.assign(socket,
-        message: "No devices selected. Please select devices first.",
-        show_actions_dropdown: false
-      )
-    else
-      # Send control message to each selected device
-      Enum.each(selected_devices, fn device ->
-        device_id = device["id"]
-        Logger.info("[DeviceOperations] Sending control (#{status}) to device #{device_id}")
+    Enum.each(get_selected_devices(socket), fn device_id ->
+      payload = Publisher.build_control_payload(action)
+      Publisher.send_control_message(sim_id, device_id, payload)
+    end)
 
-        AppBackend.MQTT.Publisher.send_control_message(
-          socket.assigns.simulation_id,
-          device_id,
-          status
-        )
-      end)
-
-      Phoenix.Component.assign(socket,
-        message: "Control message sent to #{length(selected_devices)} device(s). Waiting for acknowledgments...",
-        show_actions_dropdown: false
-      )
-    end
+    socket
   end
+
+  def configure_frequency(socket, seconds) do
+    sim_id = socket.assigns.simulation_id
+
+    Enum.each(get_selected_devices(socket), fn device_id ->
+      payload = Publisher.build_control_payload(:config_freq, seconds)
+      Publisher.send_control_message(sim_id, device_id, payload)
+    end)
+
+    socket
+  end
+
+ def reset_devices(socket) do
+    sim_id = socket.assigns.simulation_id
+
+    Enum.each(get_selected_devices(socket), fn device_id ->
+      payload = Publisher.build_control_payload(:reset)
+      Publisher.send_control_message(sim_id, device_id, payload)
+    end)
+
+    socket
+  end
+
+  # def toggle_devices(socket, status) do
+  #   # Get all selected devices
+  #   selected_devices =
+  #     socket.assigns.device_value_map
+  #     |> Map.values()
+  #     |> Enum.filter(& &1["selected"])
+
+  #   if length(selected_devices) == 0 do
+  #     Phoenix.Component.assign(socket,
+  #       message: "No devices selected. Please select devices first.",
+  #       show_actions_dropdown: false
+  #     )
+  #   else
+  #     # Send control message to each selected device
+  #     Enum.each(selected_devices, fn device ->
+  #       device_id = device["id"]
+  #       Logger.info("[DeviceOperations] Sending control (#{status}) to device #{device_id}")
+
+  #       AppBackend.MQTT.Publisher.send_control_message(
+  #         socket.assigns.simulation_id,
+  #         device_id,
+  #         status
+  #       )
+  #     end)
+
+  #     Phoenix.Component.assign(socket,
+  #       message: "Control message sent to #{length(selected_devices)} device(s). Waiting for acknowledgments...",
+  #       show_actions_dropdown: false
+  #     )
+  #   end
+  # end
 
   # @doc """
   # Sends a control message to selected devices
@@ -470,4 +503,11 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
   #     )
   #   end
   # end
+  def get_selected_devices(socket) do
+    socket.assigns.device_value_map
+    |> Enum.filter(fn {_id, dev} ->
+      Map.get(dev, "selected", false) == true
+    end)
+    |> Enum.map(fn {id, _dev} -> id end)
+  end
 end
