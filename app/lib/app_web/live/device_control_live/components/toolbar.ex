@@ -200,6 +200,21 @@ defmodule AppWeb.DeviceControlLive.Toolbar do
 
                 <div class="border-t border-gray-600 my-1"></div>
 
+                <button
+                  phx-click="reset_devices"
+                  class="w-full px-4 py-3 text-left text-white hover:bg-gray-700 transition-colors flex items-center gap-3 group whitespace-nowrap"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="group-hover:text-blue-400 transition-colors">
+                    <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path>
+                    <path d="M21 3v5h-5"></path>
+                    <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path>
+                    <path d="M3 21v-5h5"></path>
+                  </svg>
+                  <span>Reset</span>
+                </button>
+
+                <div class="border-t border-gray-600 my-1"></div>
+
                 <%!-- <button
                   phx-click="show_control_modal"
                   class="w-full px-4 py-3 text-left text-white hover:bg-gray-700 transition-colors flex items-center gap-3 group whitespace-nowrap"

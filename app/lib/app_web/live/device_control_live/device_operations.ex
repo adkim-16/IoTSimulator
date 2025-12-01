@@ -406,8 +406,9 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
   """
   def toggle_devices(socket, action) when action in [:on, :off, :reset] do
     sim_id = socket.assigns.simulation_id
+    selected_device_ids = get_selected_devices(socket)
 
-    Enum.each(get_selected_devices(socket), fn device_id ->
+    Enum.each(selected_device_ids, fn device_id ->
       payload = Publisher.build_control_payload(action)
       Publisher.send_control_message(sim_id, device_id, payload)
 
@@ -415,19 +416,24 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
       status_map = case action do
         :on -> %{"status" => "🌐 Online"}
         :off -> %{"status" => "🔴 Offline"}
-        :reset -> %{"status" => "🔴 Offline", "value" => 0, "frequency" => 10}
+        :reset -> %{}  # Reset handled by reset_devices function, device generates new value
       end
 
-      SimulationState.update_device(sim_id, device_id, status_map)
+      # Only update if not reset (reset is handled separately)
+      if action != :reset do
+        SimulationState.update_device(sim_id, device_id, status_map)
+      end
     end)
 
-    socket
+    # Deselect all selected devices after action
+    deselect_selected_devices(socket, selected_device_ids)
   end
 
   def configure_frequency(socket, seconds) do
     sim_id = socket.assigns.simulation_id
+    selected_device_ids = get_selected_devices(socket)
 
-    Enum.each(get_selected_devices(socket), fn device_id ->
+    Enum.each(selected_device_ids, fn device_id ->
       payload = Publisher.build_control_payload(:config_freq, seconds)
       Publisher.send_control_message(sim_id, device_id, payload)
 
@@ -435,18 +441,101 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
       SimulationState.update_device(sim_id, device_id, %{"frequency" => seconds})
     end)
 
-    socket
+    # Deselect all selected devices after action
+    deselect_selected_devices(socket, selected_device_ids)
   end
 
- def reset_devices(socket) do
-    sim_id = socket.assigns.simulation_id
+  @doc """
+  Resets selected devices according to UC15.
+  Validates selection, sends reset requests, updates state, and handles errors.
+  """
+  def reset_devices(socket) do
+    selected_device_ids = get_selected_devices(socket)
 
-    Enum.each(get_selected_devices(socket), fn device_id ->
-      payload = Publisher.build_control_payload(:reset)
-      Publisher.send_control_message(sim_id, device_id, payload)
-    end)
+    # Step 5: Validate that at least one device is selected
+    if length(selected_device_ids) == 0 do
+      Phoenix.Component.assign(socket,
+        message: "Select at least one device.",
+        show_actions_dropdown: false
+      )
+    else
+      sim_id = socket.assigns.simulation_id
 
-    socket
+      # Step 6-7: Send reset requests to all selected devices
+      # Track results for error handling
+      results =
+        Enum.map(selected_device_ids, fn device_id ->
+          try do
+            payload = Publisher.build_control_payload(:reset)
+            result = Publisher.send_control_message(sim_id, device_id, payload)
+
+            # Device will generate and publish a new random value immediately
+            # Backend will receive the value update via MQTT and update state automatically
+            # No need for optimistic update - device handles value generation
+
+            {device_id, :ok, result}
+          rescue
+            e ->
+              Logger.error("[DeviceOperations] Error resetting device #{device_id}: #{inspect(e)}")
+              {device_id, :error, e}
+          catch
+            :exit, reason ->
+              Logger.error("[DeviceOperations] Device #{device_id} unreachable: #{inspect(reason)}")
+              {device_id, :unreachable, reason}
+          end
+        end)
+
+      # Step 8: Process results and determine message
+      {successful, failed, unreachable} =
+        Enum.reduce(results, {[], [], []}, fn {device_id, status, _reason}, {ok, err, unreach} ->
+          case status do
+            :ok -> {[device_id | ok], err, unreach}
+            :unreachable -> {ok, err, [device_id | unreach]}
+            :error -> {ok, [device_id | err], unreach}
+          end
+        end)
+
+      # Build appropriate message based on results
+      message = build_reset_message(successful, failed, unreachable, length(selected_device_ids))
+
+      # Step 9: Update socket with message, close dropdown, and deselect devices
+      socket
+      |> Phoenix.Component.assign(
+        message: message,
+        show_actions_dropdown: false
+      )
+      |> deselect_selected_devices(selected_device_ids)
+    end
+  end
+
+  # Helper to build reset result message
+  defp build_reset_message(successful, failed, unreachable, total_count) do
+    success_count = length(successful)
+    unreachable_count = length(unreachable)
+    failed_count = length(failed)
+
+    cond do
+      # All successful
+      success_count == total_count and unreachable_count == 0 and failed_count == 0 ->
+        "Reset completed successfully."
+
+      # Some unreachable but no system errors
+      unreachable_count > 0 and failed_count == 0 ->
+        unreachable_list = Enum.join(unreachable, ", ")
+        "Reset request failed for devices that are offline/unreachable: #{unreachable_list}"
+
+      # System errors occurred
+      failed_count > 0 ->
+        "Unable to send reset request at this time. Please try again later."
+
+      # Mixed results
+      true ->
+        parts = []
+        parts = if success_count > 0, do: ["#{success_count} device(s) reset successfully" | parts], else: parts
+        parts = if unreachable_count > 0, do: ["#{unreachable_count} device(s) unreachable" | parts], else: parts
+        parts = if failed_count > 0, do: ["#{failed_count} device(s) failed" | parts], else: parts
+        Enum.join(parts, ". ")
+    end
   end
 
   # def toggle_devices(socket, status) do
@@ -521,5 +610,47 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
       Map.get(dev, "selected", false) == true
     end)
     |> Enum.map(fn {id, _dev} -> id end)
+  end
+
+  # Helper to deselect specific devices after an action
+  defp deselect_selected_devices(socket, device_ids) when is_list(device_ids) do
+    updated_device_value_map =
+      Enum.reduce(device_ids, socket.assigns.device_value_map, fn device_id, acc ->
+        device = Map.get(acc, device_id)
+        if device do
+          updated_device = Map.put(device, "selected", false)
+
+          # Update in SimulationState
+          SimulationState.update_device(
+            socket.assigns.simulation_id,
+            device_id,
+            %{"selected" => false}
+          )
+
+          Map.put(acc, device_id, updated_device)
+        else
+          acc
+        end
+      end)
+
+    # Update all_devices list
+    updated_all_devices =
+      Enum.map(socket.assigns.all_devices, fn device ->
+        Map.get(updated_device_value_map, device["id"], device)
+      end)
+
+    # Update paginated list
+    paginated_list =
+      Pagination.paginate_list(
+        updated_all_devices,
+        socket.assigns.current_page,
+        socket.assigns.page_size
+      )
+
+    Phoenix.Component.assign(socket,
+      device_value_map: updated_device_value_map,
+      all_devices: updated_all_devices,
+      device_value_list: paginated_list
+    )
   end
 end

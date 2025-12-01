@@ -130,10 +130,20 @@ defmodule AppWeb.DeviceControlLive do
     message_text = Map.get(ack_data, "message", "")
     command = Map.get(ack_data, "command", %{})
 
+    # Check if this is a reset command
+    is_reset = is_map(command) && Map.get(command, "command") == "reset"
+
     message = case status do
-      "success" -> "✓ Device #{device_id}: #{message_text}"
-      "error" -> "✗ Device #{device_id} error: #{Map.get(ack_data, "error", "Unknown error")}"
-      _ -> "Device #{device_id}: #{status}"
+      "ok" when is_reset ->
+        "✓ Device #{device_id} reset successfully"
+      "ok" ->
+        "✓ Device #{device_id}: #{message_text}"
+      "error" ->
+        "✗ Device #{device_id} error: #{Map.get(ack_data, "error", Map.get(ack_data, "message", "Unknown error"))}"
+      "success" ->
+        "✓ Device #{device_id}: #{message_text}"
+      _ ->
+        "Device #{device_id}: #{status}"
     end
 
     {:noreply, assign(socket, message: message)}

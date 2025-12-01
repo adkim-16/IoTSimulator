@@ -49,7 +49,7 @@ defmodule IotSimulator.Device do
     phase = :rand.uniform() * 2 * :math.pi
 
     # Ensure frequency is stored as integer (atom key) in metadata
-    # device_info already has atom keys from DeviceManager
+    # device_info already h, as atom keys from DeviceManager
     device_info_with_int_frequency = Map.put(device_info, :frequency, frequency_seconds)
 
     # Publish device metadata ONCE when device starts - this populates all columns immediately
@@ -59,7 +59,18 @@ defmodule IotSimulator.Device do
     # Schedule first value send at the correct frequency (don't send immediately)
     timer = schedule_send(frequency_ms)
     Logger.info("[Device #{device_id}] Scheduled first value send in #{frequency_ms}ms (#{frequency_seconds}s)")
-    {:ok, %{id: device_id, metadata: device_info_with_int_frequency, metadata_sent: true, config: config, phase: phase, step: 0, frequency: frequency_seconds, send_timer: timer}}
+
+    # Store original metadata for reset functionality - preserve original random values
+    original_metadata = %{
+      :status => Map.get(device_info, :status),
+      :location => Map.get(device_info, :location),
+      :battery => Map.get(device_info, :battery),
+      :frequency => frequency_seconds,
+      :device_type => Map.get(device_info, :device_type),
+      :sim_id => Map.get(device_info, :sim_id)
+    }
+
+    {:ok, %{id: device_id, metadata: device_info_with_int_frequency, original_metadata: original_metadata, metadata_sent: true, config: config, phase: phase, step: 0, frequency: frequency_seconds, send_timer: timer}}
   end
 
   # Returns a tuple for registering the device process via the Registry
@@ -322,34 +333,76 @@ defmodule IotSimulator.Device do
     {:noreply, new_state}
   end
 
-  # Handle device reset
+  # Handle device reset - restores original random values from initialization
   @impl true
   def handle_cast({:reset_device}, state) do
-    Logger.info("[Device #{state.id}] Resetting device")
+    Logger.info("[Device #{state.id}] Resetting device to original values")
 
     # Cancel any pending sends
     if state.send_timer do
       Process.cancel_timer(state.send_timer)
     end
 
-    # Reset to defaults: off, frequency 10s
-    default_frequency = 10
-    default_frequency_ms = default_frequency * 1000
-    updated_metadata =
-      state.metadata
-      |> Map.put(:status, "🔴 Offline")
-      |> Map.put(:frequency, default_frequency)
+    # Restore original metadata (location, status, battery, frequency)
+    original_meta = state.original_metadata || state.metadata
 
-    new_state = %{
-      state
-      | frequency: default_frequency,
-        metadata: updated_metadata,
-        send_timer: nil,
-        step: 0
+    # Get original frequency or use current if original not available
+    original_frequency = Map.get(original_meta, :frequency) || state.frequency || 30
+    original_frequency_ms = original_frequency * 1000
+
+    # Restore original values
+    restored_metadata = %{
+      state.metadata
+      | :status => Map.get(original_meta, :status, "🌐 Online"),
+        :location => Map.get(original_meta, :location, ""),
+        :battery => Map.get(original_meta, :battery, 50),
+        :frequency => original_frequency
     }
 
-    # Publish updated metadata
-    publish_metadata(state.id, updated_metadata)
+    # Generate a new random value immediately using step=0 (restart sine wave)
+    config = state.config || ModelConfigs.get("default")
+    phase = state.phase || 0
+    step = 0  # Reset to beginning of sine wave
+
+    # Calculate new value: offset + amplitude * sin(frequency * step + phase)
+    sine_value = config.offset + config.amplitude * :math.sin(config.frequency * step + phase)
+
+    # Add random noise for realism
+    noise = (:rand.uniform() - 0.5) * config.noise_amplitude
+    noised_value = sine_value + noise
+
+    # Round to specified decimal places
+    new_value = Float.round(noised_value, config.decimals)
+
+    Logger.info("[Device #{state.id}] Reset: Generated new value #{new_value} (step=0, phase=#{phase})")
+
+    # Publish the new value immediately
+    sim_id = Map.get(state.metadata, :sim_id) || Map.get(state.metadata, "sim_id") || System.get_env("SIMULATION_ID") || "unknown_simulation"
+    data_topic = "iot/devices/#{sim_id}"
+
+    value_payload = Jason.encode!(%{
+      id: state.id,
+      value: new_value
+    })
+
+    Publisher.publish(data_topic, value_payload)
+    Logger.info("[Device #{state.id}] Published reset value: #{new_value}")
+
+    # Schedule next send at original frequency to continue publishing
+    timer = schedule_send(original_frequency_ms)
+    Logger.info("[Device #{state.id}] Scheduled next send in #{original_frequency_ms}ms (#{original_frequency}s)")
+
+    # Reset step counter to 0 and update state
+    new_state = %{
+      state
+      | frequency: original_frequency,
+        metadata: restored_metadata,
+        send_timer: timer,
+        step: 0  # Reset step, next will be 1
+    }
+
+    # Publish updated metadata with restored values
+    publish_metadata(state.id, restored_metadata)
 
     {:noreply, new_state}
   end
