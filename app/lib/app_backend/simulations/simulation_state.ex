@@ -26,6 +26,9 @@ defmodule AppBackend.Simulations.SimulationState do
     }
   }
 
+  @message_window_seconds 60
+  @max_latency_samples 100
+
   # Client API
 
   def start_link(simulation_id) do
@@ -121,6 +124,20 @@ defmodule AppBackend.Simulations.SimulationState do
     end
   end
 
+  def get_message_metrics(simulation_id) do
+    sim_id = normalize_simulation_id(simulation_id)
+
+    try do
+      GenServer.call(via_tuple(sim_id), :get_message_metrics, 5000)
+    catch
+      :exit, {:noproc, _} ->
+        {:ok, %{messages_per_second: 0.0, average_latency_ms: 0.0}}
+
+      :exit, {:timeout, _} ->
+        {:error, :timeout}
+    end
+  end
+
   # Server Callbacks
 
   @impl true
@@ -175,7 +192,10 @@ defmodule AppBackend.Simulations.SimulationState do
       device_value_list: device_value_list,
       model_quantities: model_quantities,
       device_models: device_models,
-      last_updated: DateTime.utc_now()
+      last_updated: DateTime.utc_now(),
+      message_timestamps: [],
+      latency_samples: [],
+      total_messages: 0
     }
 
     Logger.info("[SimulationState] Initialized with #{device_count} devices")
@@ -187,6 +207,38 @@ defmodule AppBackend.Simulations.SimulationState do
   def handle_call(:get_state, _from, state) do
     Logger.debug("[SimulationState] Returning state for simulation #{state.simulation_id}")
     {:reply, state, state}
+  end
+
+  @impl true
+  def handle_call(:get_message_metrics, _from, state) do
+    now = DateTime.utc_now()
+    cutoff_time = DateTime.add(now, -@message_window_seconds, :second)
+
+    # Filter timestamps within the window
+    recent_timestamps =
+      state.message_timestamps
+      |> Enum.filter(fn ts -> DateTime.compare(ts, cutoff_time) == :gt end)
+
+    messages_per_second =
+      if length(recent_timestamps) > 0 do
+        length(recent_timestamps) / @message_window_seconds
+      else
+        0.0
+      end
+
+    average_latency_ms =
+      if length(state.latency_samples) > 0 do
+        Enum.sum(state.latency_samples) / length(state.latency_samples)
+      else
+        0.0
+      end
+
+    metrics = %{
+      messages_per_second: Float.round(messages_per_second, 2),
+      average_latency_ms: Float.round(average_latency_ms, 2)
+    }
+
+    {:reply, {:ok, metrics}, state}
   end
 
   @impl true
@@ -467,10 +519,15 @@ defmodule AppBackend.Simulations.SimulationState do
     {:noreply, new_state}
   end
 
-  # Handle device updates from MQTT (via PubSub)
   @impl true
   def handle_info({:device_value_append, entry}, state) do
     device_id = to_string(entry["id"] || entry[:id])
+
+    # Track message arrival time for metrics
+    arrival_time = DateTime.utc_now()
+
+    # Calculate latency if timestamp is available in the message
+    latency_ms = calculate_message_latency(entry, arrival_time)
 
     Logger.debug("[SimulationState] Received device update for device #{device_id}")
 
@@ -481,13 +538,8 @@ defmodule AppBackend.Simulations.SimulationState do
 
     is_metadata_event = entry_str["event"] == "device_metadata" || entry_str["event"] == "device_initialized"
 
-    # IoT Simulator generates ALL random metadata - Phoenix receives and displays it
-    # However, device_type MUST come from Phoenix (based on model_quantities), not from IoT Simulator
-    # Only VALUE field changes during simulation (from telemetry)
     updated_device =
       if is_metadata_event do
-        # Always trust IoT Simulator metadata for display fields
-        # Preserve device_type from Phoenix (ordered by model_quantities)
         preserved_device_type =
           Map.get(existing_device, "device_type") || entry_str["device_type"] || ""
 
@@ -503,7 +555,6 @@ defmodule AppBackend.Simulations.SimulationState do
         |> Map.put("frequency", entry_str["frequency"] || Map.get(existing_device, "frequency", ""))
         |> Map.put("device_type", preserved_device_type)
         |> Map.put("type", format_type_label(preserved_device_type))
-        # Always use "units" for all devices
         |> Map.put("unit", "units")
         |> Map.put(
           "last_updated",
@@ -512,31 +563,49 @@ defmodule AppBackend.Simulations.SimulationState do
         |> Map.put("selected", Map.get(existing_device, "selected", false))
         |> Map.put("value", Map.get(existing_device, "value", ""))
       else
-        # Value-only update: ONLY update value field - preserve ALL metadata fields exactly as they are
         value = if entry_str["value"] || entry_str[:value], do: to_string(entry_str["value"] || entry_str[:value]), else: Map.get(existing_device, "value", "")
 
-        # DO NOT touch any metadata fields (status, battery, frequency, location, type) - only update value and timestamp
         existing_device
         |> Map.put("value", value)
         |> Map.put("id", device_id)
         |> Map.put("last_updated", DateTime.utc_now() |> Calendar.strftime("%Y-%m-%d %H:%M:%S"))
-        # Keep ALL other fields exactly as they are - never change status, battery, frequency
       end
 
     updated_map = Map.put(state.device_value_map, device_id, updated_device)
     updated_list = Map.values(updated_map) |> Enum.sort_by(&safe_string_to_integer(&1["id"]))
 
+    # Update message tracking metrics
+    now = DateTime.utc_now()
+    cutoff_time = DateTime.add(now, -@message_window_seconds, :second)
+
+    # Add new timestamp and filter old ones
+    updated_timestamps =
+      [arrival_time | state.message_timestamps]
+      |> Enum.filter(fn ts -> DateTime.compare(ts, cutoff_time) == :gt end)
+      |> Enum.take(1000) # Limit to prevent unbounded growth
+
+    # Add latency sample if available
+    updated_latency_samples =
+      if latency_ms do
+        [latency_ms | state.latency_samples]
+        |> Enum.take(@max_latency_samples)
+      else
+        state.latency_samples
+      end
+
     new_state = %{
       state
       | device_value_map: updated_map,
         device_value_list: updated_list,
-        last_updated: DateTime.utc_now()
+        last_updated: DateTime.utc_now(),
+        message_timestamps: updated_timestamps,
+        latency_samples: updated_latency_samples,
+        total_messages: state.total_messages + 1
     }
 
     Phoenix.PubSub.broadcast(
       AppBackend.PubSub,
       "simulation_state:#{state.simulation_id}",
-      # Just broadcast the updated device
       {:device_updated, device_id, updated_device}
     )
 
@@ -806,5 +875,55 @@ defmodule AppBackend.Simulations.SimulationState do
     |> String.split("_")
     |> Enum.take(2)
     |> Enum.join("_")
+  end
+
+  defp calculate_message_latency(entry, arrival_time) do
+    entry_str = if is_map(entry), do: entry, else: %{}
+
+    case entry_str["timestamp"] || entry_str[:timestamp] do
+      nil ->
+        nil
+
+      timestamp when is_integer(timestamp) ->
+        # Timestamp is in milliseconds
+        arrival_ms = DateTime.to_unix(arrival_time, :millisecond)
+        latency = arrival_ms - timestamp
+
+        # Only return positive latencies that make sense (< 1 minute)
+        if latency > 0 and latency < 60_000 do
+          latency
+        else
+          nil
+        end
+
+      timestamp when is_binary(timestamp) ->
+        # Try parsing as ISO8601 string first (what IoT simulator sends)
+        case DateTime.from_iso8601(timestamp) do
+          {:ok, dt, _offset} ->
+            # Convert ISO8601 datetime to milliseconds
+            timestamp_ms = DateTime.to_unix(dt, :millisecond)
+            arrival_ms = DateTime.to_unix(arrival_time, :millisecond)
+            latency = arrival_ms - timestamp_ms
+
+            # Only return positive latencies that make sense (< 1 minute)
+            if latency > 0 and latency < 60_000 do
+              latency
+            else
+              nil
+            end
+
+          {:error, _} ->
+            # Fallback: try parsing as integer string
+            case Integer.parse(timestamp) do
+              {ts, _} ->
+                calculate_message_latency(%{timestamp: ts}, arrival_time)
+              :error ->
+                nil
+            end
+        end
+
+      _ ->
+        nil
+    end
   end
 end

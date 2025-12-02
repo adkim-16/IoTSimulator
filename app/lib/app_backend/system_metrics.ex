@@ -2,6 +2,8 @@ defmodule AppBackend.SystemMetrics do
   use GenServer
   require Logger
 
+  alias AppBackend.Simulations.SimulationState
+
   @update_interval 1000
 
   def start_link(_opts) do
@@ -24,6 +26,40 @@ defmodule AppBackend.SystemMetrics do
     end
   catch
     :exit, {:noproc, _} -> 0.0
+  end
+
+  @doc """
+  Get average message latency in milliseconds for a specific simulation.
+  Returns 0.0 if no simulation_id is provided or simulation not found.
+  """
+  def get_message_latency(simulation_id \\ nil)
+
+  def get_message_latency(nil), do: 0.0
+
+  def get_message_latency(simulation_id) when is_binary(simulation_id) or is_integer(simulation_id) do
+    case SimulationState.get_message_metrics(simulation_id) do
+      {:ok, metrics} -> metrics.average_latency_ms
+      {:error, _} -> 0.0
+    end
+  rescue
+    _ -> 0.0
+  end
+
+  @doc """
+  Get messages per second for a specific simulation.
+  Returns 0.0 if no simulation_id is provided or simulation not found.
+  """
+  def get_messages_per_second(simulation_id \\ nil)
+
+  def get_messages_per_second(nil), do: 0.0
+
+  def get_messages_per_second(simulation_id) when is_binary(simulation_id) or is_integer(simulation_id) do
+    case SimulationState.get_message_metrics(simulation_id) do
+      {:ok, metrics} -> metrics.messages_per_second
+      {:error, _} -> 0.0
+    end
+  rescue
+    _ -> 0.0
   end
 
   @impl true
