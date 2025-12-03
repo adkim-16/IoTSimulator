@@ -45,4 +45,18 @@ defmodule IotSimulator.MQTT.TopicManager do
   def device_metadata_topic(sim_id, device_id) do
     "simulations/#{sim_id}/devices/#{device_id}/metadata"
   end
+
+  @doc """
+  Topic pattern for subscribing to control commands (simulator receives).
+  """
+  def device_control_topic_pattern do
+    "simulations/+/devices/+/control"
+  end
+
+  @doc """
+  Topic where simulator sends ACK responses back to backend.
+  """
+  def device_control_ack_topic(sim_id, device_id) do
+    "simulations/#{sim_id}/devices/#{device_id}/control_ack"
+  end
 end

@@ -134,6 +134,54 @@ defmodule AppBackend.MQTT.Publisher do
     :ok
   end
 
+  @doc """
+  Sends a control message to a specific device in a simulation.
+  The device should receive the message and send back an ACK.
+  """
+  def send_control_message(simulation_id, device_id, payload) do
+    topic = TopicManager.device_control_topic(simulation_id, device_id)
+
+    Logger.info("[MQTT Publisher] Sending control to device #{device_id} in simulation #{simulation_id}")
+    Logger.info("[MQTT Publisher] Topic: #{topic}")
+    Logger.info("[MQTT Publisher] Payload: #{inspect(payload)}")
+
+    # Ensure payload is JSON encoded
+    json_payload = case payload do
+      p when is_binary(p) -> p
+      p -> Jason.encode!(p)
+    end
+
+    Logger.info("[MQTT Publisher] Encoded JSON: #{json_payload}")
+
+    result = publish(topic, json_payload, qos: 1)
+
+    Logger.info("[MQTT Publisher] Publish result: #{inspect(result)}")
+    result
+  end
+
+  def build_control_payload(:config_freq, seconds) do
+    %{
+      command: "config_freq",
+      interval: seconds,
+      timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
+    }
+  end
+
+  def build_control_payload(:on) do
+    %{command: "on"}
+  end
+
+  def build_control_payload(:off) do
+    %{command: "off"}
+  end
+
+  def build_control_payload(:reset) do
+    %{
+      command: "reset",
+      timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
+    }
+  end
+
   # Retrieves the MQTT broker host name from environment variables or defaults
   defp mqtt_host do
     System.get_env("MQTT_HOST") || "mqtt-broker"

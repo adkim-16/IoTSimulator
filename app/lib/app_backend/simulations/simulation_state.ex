@@ -4,6 +4,7 @@ defmodule AppBackend.Simulations.SimulationState do
 
   alias AppBackend.Repo
   alias AppBackend.Devices.DeviceModel
+  alias AppBackend.Devices.FrequencyFormatter
   alias AppBackend.Simulations
   alias AppBackend.Simulations.{Simulation, SimulationRegistry}
   alias AppBackend.MQTT.Publisher
@@ -84,6 +85,39 @@ defmodule AppBackend.Simulations.SimulationState do
   def remove_devices_and_renumber(simulation_id, device_ids_to_remove) do
     sim_id = normalize_simulation_id(simulation_id)
     GenServer.cast(via_tuple(sim_id), {:remove_devices_and_renumber, device_ids_to_remove})
+  end
+
+  def handle_control_message(sim_id, device_id, %{"command" => "on"}) do
+    update_device(sim_id, device_id, %{"status" => "on"})
+    {:ok, "Device turned on"}
+  end
+
+  def handle_control_message(sim_id, device_id, %{"command" => "off"}) do
+    update_device(sim_id, device_id, %{"status" => "off"})
+    {:ok, "Device turned off"}
+  end
+
+  def handle_control_message(sim_id, device_id, %{"command" => "reset"}) do
+    # Format frequency for display
+    formatted_frequency = FrequencyFormatter.format_frequency(10)
+    update_device(sim_id, device_id, %{
+      "status" => "off",
+      "value" => 0,
+      "frequency" => formatted_frequency
+    })
+    {:ok, "Device reset"}
+  end
+
+  def handle_control_message(sim_id, device_id, %{"command" => "config_freq", "interval" => interval})
+      when is_integer(interval) and interval > 0 and interval <= 3600 do
+    # Format frequency for display
+    formatted_frequency = FrequencyFormatter.format_frequency(interval)
+    update_device(sim_id, device_id, %{"frequency" => formatted_frequency})
+    {:ok, "Frequency updated to #{interval} seconds"}
+  end
+
+  def handle_control_message(_sim_id, _device_id, command) do
+    {:error, "Unknown or invalid command: #{inspect(command)}"}
   end
 
   def simulation_exists?(simulation_id) do
@@ -216,6 +250,8 @@ defmodule AppBackend.Simulations.SimulationState do
   def handle_cast({:update_device, device_id, device_data}, state) do
     device_id_str = to_string(device_id)
 
+    Logger.info("[SimulationState] Updating device #{device_id_str} with #{inspect(device_data)}")
+
     updated_device =
       Map.merge(
         Map.get(state.device_value_map, device_id_str, %{"id" => device_id_str}),
@@ -235,6 +271,8 @@ defmodule AppBackend.Simulations.SimulationState do
         device_value_list: updated_list,
         last_updated: DateTime.utc_now()
     }
+
+    Logger.info("[SimulationState] Device #{device_id_str} successfully updated. New state: #{inspect(updated_device)}")
 
     # Broadcast state change to all connected LiveViews
     Phoenix.PubSub.broadcast(
@@ -514,12 +552,21 @@ defmodule AppBackend.Simulations.SimulationState do
           "[SimulationState] Applying IoT Simulator metadata for device #{device_id} (preserving device_type=#{inspect(preserved_device_type)})"
         )
 
+        # Format frequency if it comes in as integer, otherwise use the formatted string from device
+        frequency_value = entry_str["frequency"] || Map.get(existing_device, "frequency", "")
+        formatted_frequency =
+          case frequency_value do
+            freq when is_integer(freq) -> FrequencyFormatter.format_frequency(freq)
+            freq when is_binary(freq) -> freq  # Already formatted
+            _ -> FrequencyFormatter.format_frequency(30)  # Default
+          end
+
         existing_device
         |> Map.put("id", device_id)
         |> Map.put("location", entry_str["location"] || Map.get(existing_device, "location", ""))
         |> Map.put("status", entry_str["status"] || Map.get(existing_device, "status", ""))
         |> Map.put("battery", entry_str["battery"] || Map.get(existing_device, "battery", ""))
-        |> Map.put("frequency", entry_str["frequency"] || Map.get(existing_device, "frequency", ""))
+        |> Map.put("frequency", formatted_frequency)
         |> Map.put("device_type", preserved_device_type)
         |> Map.put("type", format_type_label(preserved_device_type))
         |> Map.put("unit", "units")
@@ -710,8 +757,8 @@ defmodule AppBackend.Simulations.SimulationState do
     battery_percent = Enum.random(battery_range)
     frequency_seconds = Enum.random(@frequency_options)
 
-    # Format frequency
-    frequency_str = format_frequency_display(frequency_seconds)
+    # Format frequency for display
+    frequency_str = FrequencyFormatter.format_frequency(frequency_seconds)
     battery_str = "#{battery_percent}%"
 
     # Build device metadata with initial values populated immediately
@@ -732,17 +779,6 @@ defmodule AppBackend.Simulations.SimulationState do
     }
   end
 
-  # Helper to format frequency for display
-  defp format_frequency_display(seconds) when seconds == 300 do
-    "every 5 min"
-  end
-  defp format_frequency_display(seconds) when seconds == 60 do
-    "every 1 min"
-  end
-  defp format_frequency_display(seconds) when is_integer(seconds) do
-    "every #{seconds}s"
-  end
-  defp format_frequency_display(_), do: "every 30s"
 
   # Helper to convert Range to map for JSON serialization
   defp range_to_map(%Range{first: first, last: last}) do

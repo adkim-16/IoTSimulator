@@ -1,5 +1,6 @@
 defmodule AppWeb.DeviceControlLive.DeviceTable do
   use Phoenix.Component
+  alias AppBackend.Devices.FrequencyFormatter
 
   def render(assigns) do
     ~H"""
@@ -20,7 +21,9 @@ defmodule AppWeb.DeviceControlLive.DeviceTable do
               <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= entry["location"] %></td>
               <td class="px-4 py-3 text-sm text-white border-r border-gray-600"><%= entry["status"] %></td>
               <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= entry["battery"] %></td>
-              <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= entry["frequency"] %></td>
+              <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600">
+                <%= format_frequency_display(entry["frequency"]) %>
+              </td>
               <td class="px-4 py-3 text-sm text-gray-300 border-r border-gray-600"><%= entry["type"] %></td>
               <td class="px-4 py-3 text-sm text-white border-r border-gray-600">
                 <%= case {entry["value"], entry["unit"]} do %>
@@ -48,5 +51,20 @@ defmodule AppWeb.DeviceControlLive.DeviceTable do
       </table>
     </div>
     """
+  end
+
+  # Helper to format frequency for display
+  # Handles both integer (seconds) and already-formatted string
+  defp format_frequency_display(frequency) when is_integer(frequency) do
+    FrequencyFormatter.format_frequency(frequency)
+  end
+
+  defp format_frequency_display(frequency) when is_binary(frequency) do
+    # Already formatted, return as-is
+    frequency
+  end
+
+  defp format_frequency_display(_) do
+    "every 30s"
   end
 end

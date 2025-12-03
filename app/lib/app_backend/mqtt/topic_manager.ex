@@ -37,4 +37,27 @@ defmodule AppBackend.MQTT.TopicManager do
   def device_metadata_topic_pattern do
     "simulations/+/devices/+/metadata"
   end
+
+  @doc """
+  Topic where backend sends control commands to a specific device.
+  Format: simulations/{sim_id}/devices/{device_id}/control
+  """
+  def device_control_topic(simulation_id, device_id) do
+    "simulations/#{simulation_id}/devices/#{device_id}/control"
+  end
+
+  @doc """
+  Topic where simulator sends ACK responses back to backend.
+  Format: simulations/{sim_id}/devices/{device_id}/control_ack
+  """
+  def device_control_ack_topic(simulation_id, device_id) do
+    "simulations/#{simulation_id}/devices/#{device_id}/control_ack"
+  end
+
+  @doc """
+  Topic pattern for subscribing to all device control ACK responses.
+  """
+  def device_control_ack_topic_pattern do
+    "simulations/+/devices/+/control_ack"
+  end
 end

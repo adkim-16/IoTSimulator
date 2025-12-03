@@ -27,8 +27,9 @@ defmodule IotSimulator.MQTT.Subscriber do
     # We subscribe to: iot/control/config/+ (wildcard) to receive messages for any simulation
     # This allows one IoT Simulator instance to handle multiple simulations
     config_topic = "iot/control/config/+"
+    control_topic = "simulations/+/devices/+/control"
 
-    Logger.info("[MQTT Subscriber] Starting subscriber with SIMULATION_ID=#{sim_id || "nil"}, subscribing to: #{config_topic}")
+    Logger.info("[MQTT Subscriber] Starting subscriber with SIMULATION_ID=#{sim_id || "nil"}, subscribing to: #{config_topic} and #{control_topic}")
 
     {:ok, _pid} =
       Tortoise.Connection.start_link(
@@ -36,11 +37,14 @@ defmodule IotSimulator.MQTT.Subscriber do
         server: {Tortoise.Transport.Tcp, host: mqtt_host(), port: mqtt_port()},
         handler: {SubscriberHandler, []},
         subscriptions: [
-          {config_topic, 1}  # Subscribe to config topic with wildcard to receive all commands
+          {config_topic, 1},      # Subscribe to config commands
+          {control_topic, 1}      # Subscribe to device control messages
         ]
       )
 
     Logger.info("[MQTT Subscriber] Successfully subscribed to config topic: #{config_topic}")
+    Logger.info("[MQTT Subscriber] Successfully subscribed to control topic: #{control_topic}")
+
     {:ok, %{}}
   end
 
