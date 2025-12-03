@@ -56,9 +56,22 @@ defmodule IotSimulator.Device do
     # This includes all static metadata: location, status, battery, frequency, device_type, unit
     publish_metadata(device_id, device_info)
 
-    # Schedule first value send at the correct frequency (don't send immediately)
-    timer = schedule_send(frequency_ms)
-    Logger.info("[Device #{device_id}] Scheduled first value send in #{frequency_ms}ms (#{frequency_seconds}s)")
+    # Only schedule value sends if device is online
+    # Get status from device_info (can be atom or string key)
+    device_status = Map.get(device_info, :status) || Map.get(device_info, "status") || "🌐 Online"
+    is_online = device_status == "🌐 Online" || device_status == :"🌐 Online" || String.contains?(to_string(device_status), "Online")
+
+    timer = if is_online do
+      schedule_send(frequency_ms)
+    else
+      nil
+    end
+
+    if is_online do
+      Logger.info("[Device #{device_id}] Scheduled first value send in #{frequency_ms}ms (#{frequency_seconds}s)")
+    else
+      Logger.info("[Device #{device_id}] Device is offline (#{device_status}) - not scheduling value sends")
+    end
 
     # Store original metadata for reset functionality - preserve original random values
     original_metadata = %{
@@ -84,82 +97,93 @@ defmodule IotSimulator.Device do
 
   # Handles the :send_data message by publishing ONLY value to the MQTT topic
   # Reschedules the next send after publishing
+  # Only sends data if device is online
   @impl true
   def handle_info(:send_data, state) do
-    # Generate sensor value based on sine wave curve from ModelConfigs
-    config = state.config || ModelConfigs.get("default")
-    step = state.step || 0
-    phase = state.phase || 0
+    # Check if device is online before sending data
+    device_status = Map.get(state.metadata, :status) || Map.get(state.metadata, "status") || "🌐 Online"
+    is_online = device_status == "🌐 Online" || device_status == :"🌐 Online" || String.contains?(to_string(device_status), "Online")
 
-    # Calculate sine wave value: offset + amplitude * sin(frequency * step + phase)
-    sine_value = config.offset + config.amplitude * :math.sin(config.frequency * step + phase)
+    if not is_online do
+      Logger.info("[Device #{state.id}] Device is offline (#{device_status}) - skipping data send")
+      # Don't reschedule if offline
+      {:noreply, %{state | send_timer: nil}}
+    else
+      # Generate sensor value based on sine wave curve from ModelConfigs
+      config = state.config || ModelConfigs.get("default")
+      step = state.step || 0
+      phase = state.phase || 0
 
-    # Add random noise for realism
-    noise = (:rand.uniform() - 0.5) * config.noise_amplitude
-    noised_value = sine_value + noise
+      # Calculate sine wave value: offset + amplitude * sin(frequency * step + phase)
+      sine_value = config.offset + config.amplitude * :math.sin(config.frequency * step + phase)
 
-    # Round to specified decimal places
-    value = Float.round(noised_value, config.decimals)
+      # Add random noise for realism
+      noise = (:rand.uniform() - 0.5) * config.noise_amplitude
+      noised_value = sine_value + noise
 
-    # Get frequency from state - it's stored directly in state as integer (seconds)
-    # Fallback to metadata if not in state (for backward compatibility)
-    frequency_seconds =
-      cond do
-        Map.has_key?(state, :frequency) && is_integer(state.frequency) && state.frequency > 0 ->
-          state.frequency
-        Map.has_key?(state, :metadata) ->
-          raw_frequency = Map.get(state.metadata, :frequency) || Map.get(state.metadata, "frequency")
-          case raw_frequency do
-            freq when is_integer(freq) and freq > 0 -> freq
-            _ ->
-              Logger.warning("[Device #{state.id}] Invalid frequency in state/metadata: #{inspect(raw_frequency)}, using default 30s")
-              30
-          end
-        true ->
-          Logger.warning("[Device #{state.id}] No frequency found in state, using default 30s")
-          30
-      end
+      # Round to specified decimal places
+      value = Float.round(noised_value, config.decimals)
 
-    frequency_ms = frequency_seconds * 1000
+      # Get frequency from state - it's stored directly in state as integer (seconds)
+      # Fallback to metadata if not in state (for backward compatibility)
+      frequency_seconds =
+        cond do
+          Map.has_key?(state, :frequency) && is_integer(state.frequency) && state.frequency > 0 ->
+            state.frequency
+          Map.has_key?(state, :metadata) ->
+            raw_frequency = Map.get(state.metadata, :frequency) || Map.get(state.metadata, "frequency")
+            case raw_frequency do
+              freq when is_integer(freq) and freq > 0 -> freq
+              _ ->
+                Logger.warning("[Device #{state.id}] Invalid frequency in state/metadata: #{inspect(raw_frequency)}, using default 30s")
+                30
+            end
+          true ->
+            Logger.warning("[Device #{state.id}] No frequency found in state, using default 30s")
+            30
+        end
 
-    Logger.info("[Device #{state.id}] Publishing value: #{value}, using frequency: #{frequency_seconds}s (#{frequency_ms}ms), scheduling next send in #{frequency_ms}ms")
+      frequency_ms = frequency_seconds * 1000
 
-    # Only send VALUE - metadata should already be set from initial publish
-    payload =
-      Jason.encode!(%{
-        id: state.id,
-        value: value
-      })
+      Logger.info("[Device #{state.id}] Publishing value: #{value}, using frequency: #{frequency_seconds}s (#{frequency_ms}ms), scheduling next send in #{frequency_ms}ms")
 
-    # Use sim_id from device_info metadata to publish to correct topic
-    # Access with Map.get to handle both atom and string keys
-    sim_id = Map.get(state.metadata, :sim_id) || Map.get(state.metadata, "sim_id") || System.get_env("SIMULATION_ID") || "unknown_simulation"
-    data_topic = "iot/devices/#{sim_id}"
+      # Only send VALUE - metadata should already be set from initial publish
+      payload =
+        Jason.encode!(%{
+          id: state.id,
+          value: value
+        })
 
-    ## Publish ONLY the value to the MQTT topic
-    Publisher.publish(
-      data_topic,
-      payload
-    )
+      # Use sim_id from device_info metadata to publish to correct topic
+      # Access with Map.get to handle both atom and string keys
+      sim_id = Map.get(state.metadata, :sim_id) || Map.get(state.metadata, "sim_id") || System.get_env("SIMULATION_ID") || "unknown_simulation"
+      data_topic = "iot/devices/#{sim_id}"
 
-    ## Reschedule the next data send at the correct frequency
-    timer = schedule_send(frequency_ms)
+      ## Publish ONLY the value to the MQTT topic
+      Publisher.publish(
+        data_topic,
+        payload
+      )
 
-    # Ensure state still has correct frequency (preserve it)
-    # Increment step counter for next sine wave calculation
-    # Preserve all state fields: config, phase, metadata_sent
-    updated_metadata = Map.put(state.metadata, :frequency, frequency_seconds)
-    updated_state = %{
-      state
-      | metadata: updated_metadata,
-        frequency: frequency_seconds,  # Store frequency directly in state for reliable access
-        step: step + 1,
-        config: config,
-        phase: phase,
-        send_timer: timer
-    }
+      ## Reschedule the next data send at the correct frequency
+      timer = schedule_send(frequency_ms)
 
-    {:noreply, updated_state}
+      # Ensure state still has correct frequency (preserve it)
+      # Increment step counter for next sine wave calculation
+      # Preserve all state fields: config, phase, metadata_sent
+      updated_metadata = Map.put(state.metadata, :frequency, frequency_seconds)
+      updated_state = %{
+        state
+        | metadata: updated_metadata,
+          frequency: frequency_seconds,  # Store frequency directly in state for reliable access
+          step: step + 1,
+          config: config,
+          phase: phase,
+          send_timer: timer
+      }
+
+      {:noreply, updated_state}
+    end
   end
 
   # Publishes device metadata once when device initializes
@@ -312,9 +336,12 @@ defmodule IotSimulator.Device do
     # Update metadata and state
     updated_metadata = Map.put(state.metadata, :frequency, frequency_seconds)
 
-    # Schedule next send with new frequency (only if device is on)
+    # Schedule next send with new frequency (only if device is online)
+    device_status = Map.get(state.metadata, :status) || Map.get(state.metadata, "status") || "🌐 Online"
+    is_online = device_status == "🌐 Online" || device_status == :"🌐 Online" || String.contains?(to_string(device_status), "Online")
+
     timer =
-      if Map.get(state.metadata, :status) == "🌐 Online" do
+      if is_online do
         schedule_send(frequency_ms)
       else
         nil
@@ -385,12 +412,29 @@ defmodule IotSimulator.Device do
       value: new_value
     })
 
-    Publisher.publish(data_topic, value_payload)
-    Logger.info("[Device #{state.id}] Published reset value: #{new_value}")
+    # Only publish value if device is online
+    original_status = Map.get(original_meta, :status) || Map.get(restored_metadata, :status) || "🌐 Online"
+    is_online = original_status == "🌐 Online" || original_status == :"🌐 Online" || String.contains?(to_string(original_status), "Online")
 
-    # Schedule next send at original frequency to continue publishing
-    timer = schedule_send(original_frequency_ms)
-    Logger.info("[Device #{state.id}] Scheduled next send in #{original_frequency_ms}ms (#{original_frequency}s)")
+    if is_online do
+      Publisher.publish(data_topic, value_payload)
+      Logger.info("[Device #{state.id}] Published reset value: #{new_value}")
+    else
+      Logger.info("[Device #{state.id}] Device is offline - not publishing reset value")
+    end
+
+    # Schedule next send at original frequency to continue publishing (only if online)
+    timer = if is_online do
+      schedule_send(original_frequency_ms)
+    else
+      nil
+    end
+
+    if is_online do
+      Logger.info("[Device #{state.id}] Scheduled next send in #{original_frequency_ms}ms (#{original_frequency}s)")
+    else
+      Logger.info("[Device #{state.id}] Device is offline - not scheduling sends")
+    end
 
     # Reset step counter to 0 and update state
     new_state = %{

@@ -6,6 +6,7 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
   alias AppBackend.Simulations
   alias AppBackend.Simulations.{Simulation, SimulationState}
   alias AppBackend.MQTT.Publisher
+  alias AppBackend.Devices.FrequencyFormatter
   alias AppWeb.DeviceControlLive.Pagination
   alias AppWeb.DeviceControlLive.State, as: LiveState
   require Logger
@@ -433,12 +434,15 @@ defmodule AppWeb.DeviceControlLive.DeviceOperations do
     sim_id = socket.assigns.simulation_id
     selected_device_ids = get_selected_devices(socket)
 
+    # Format frequency for display
+    formatted_frequency = FrequencyFormatter.format_frequency(seconds)
+
     Enum.each(selected_device_ids, fn device_id ->
       payload = Publisher.build_control_payload(:config_freq, seconds)
       Publisher.send_control_message(sim_id, device_id, payload)
 
-      # Also update backend state optimistically
-      SimulationState.update_device(sim_id, device_id, %{"frequency" => seconds})
+      # Also update backend state optimistically with formatted frequency
+      SimulationState.update_device(sim_id, device_id, %{"frequency" => formatted_frequency})
     end)
 
     # Deselect all selected devices after action
