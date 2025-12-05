@@ -40,6 +40,36 @@ defmodule AppBackend.MQTT.TopicManagerTest do
     end
   end
 
+  describe "device_metadata_topic/2" do
+    test "generates correct metadata topic" do
+      topic = TopicManager.device_metadata_topic(100, "device_1")
+      assert topic == "simulations/100/devices/device_1/metadata"
+    end
+
+    test "handles different device IDs" do
+      topic = TopicManager.device_metadata_topic(200, "sensor_5")
+      assert String.contains?(topic, "sensor_5")
+      assert String.contains?(topic, "200")
+    end
+
+    test "handles integer simulation ID" do
+      topic = TopicManager.device_metadata_topic(123, "device_1")
+      assert topic == "simulations/123/devices/device_1/metadata"
+    end
+  end
+
+  describe "device_metadata_topic_pattern/0" do
+    test "returns correct topic pattern" do
+      pattern = TopicManager.device_metadata_topic_pattern()
+      assert pattern == "simulations/+/devices/+/metadata"
+    end
+
+    test "pattern contains wildcards" do
+      pattern = TopicManager.device_metadata_topic_pattern()
+      assert String.contains?(pattern, "+")
+    end
+  end
+
   describe "edge cases" do
     test "handles zero simulation_id" do
       assert TopicManager.simulation_config_topic(0) == "iot/control/config/0"

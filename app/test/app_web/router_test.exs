@@ -47,18 +47,13 @@ defmodule AppWeb.RouterTest do
       assert redirected_to(conn) == "/login"
     end
 
-    test "POST /simulations/:sim_id/devices/set_count redirects to login", %{conn: conn} do
-      conn = post(conn, "/simulations/1/devices/set_count", %{"count" => "5"})
+    test "GET /simulations/:sim/devices redirects to login", %{conn: conn} do
+      conn = get(conn, "/simulations/1/devices")
       assert redirected_to(conn) == "/login"
     end
 
-    test "GET /simulations/:sim_id/devices/get_count redirects to login", %{conn: conn} do
-      conn = get(conn, "/simulations/1/devices/get_count")
-      assert redirected_to(conn) == "/login"
-    end
-
-    test "GET /simulations/:sim_id/devices/status redirects to login", %{conn: conn} do
-      conn = get(conn, "/simulations/1/devices/status")
+    test "GET /performance redirects to login", %{conn: conn} do
+      conn = get(conn, "/performance")
       assert redirected_to(conn) == "/login"
     end
   end

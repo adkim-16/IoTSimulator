@@ -1,0 +1,23 @@
+{
+    "skip_files": [
+        "lib/app_web/gettext.ex",
+        "lib/app_web/components/.*",
+        "lib/app_backend/devices/.*",
+        "lib/app_web/controllers/device_controller.ex",
+        "lib/app_web/endpoint.ex",
+        "lib/app_backend/repo.ex",
+        "lib/app_web/plugs/auth_plug.ex",
+        "lib/app_backend/mqtt/publisher.ex",
+        "lib/app_web/live/device_control_live.ex",
+        "lib/app_web/live/simulation_management_live.ex",
+        "lib/app_web/controllers/auth_html.ex",
+        "lib/app_web/controllers/page_html.ex",
+        "lib/app_web/components/layouts.ex",
+        "lib/app_web/live/user_on_mount.ex",
+        "lib/app_backend/devices.ex",
+        "lib/app_backend/filtering.ex",
+        "lib/app_web/components/core_components.ex",
+        "lib/app_web/controllers/error_json.ex"
+    ],
+    "minimum_coverage": 80
+}

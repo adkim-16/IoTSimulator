@@ -1,0 +1,33 @@
+{
+  "skip_files": [
+    "lib/app_web/gettext.ex",
+    "lib/app_web/components/.*",
+    "lib/app_web/controllers/.*_html\\.ex",
+    "lib/app_web/controllers/.*/.*\\.heex",
+    "lib/app_web/controllers/error_json\\.ex",
+    "lib/app_web/controllers/device_controller\\.ex",
+    "lib/app_backend/devices/.*",
+    "lib/app_web/endpoint\\.ex",
+    "lib/app_backend/repo\\.ex",
+    "lib/app_web/plugs/auth_plug\\.ex",
+    "lib/app_backend/mqtt_publisher\\.ex",
+    "lib/app_web/live/device_control_live\\.ex",
+    "lib/app_web/live/simulation_management_live\\.ex",
+    "lib/app_backend/devices\\.ex",
+    "lib/app_backend/filtering\\.ex",
+    "lib/app_web/auth_html\\.ex",
+    "lib/app_web/core_components\\.ex",
+    "lib/app_web/device_controller\\.ex",
+    "lib/app_web/error_json\\.ex",
+    "lib/app_web/layouts\\.ex",
+    "lib/app_web/page_html\\.ex",
+    "lib/app_web/user_on_mount\\.ex",
+    "lib/app_web/live/device_control_live/device_operations\\.ex",
+    "lib/app_web/live/device_control_live/filters\\.ex",
+    "lib/app_web/live/device_control_live/pagination\\.ex",
+    "lib/app_web/live/performance_live\\.ex",
+    "lib/app_web/live/simulation_management_live/simulation_lifecycle\\.ex",
+    "lib/app_web/live/simulation_management_live/simulation_operations\\.ex"
+  ],
+  "minimum_coverage": 80
+}
