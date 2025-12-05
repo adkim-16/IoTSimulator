@@ -86,6 +86,40 @@ defmodule AppBackend.MQTT.SubscriberHandlerTest do
     end
   end
 
+  describe "handle_message/3 - device metadata messages" do
+    test "handles valid device metadata" do
+      topic = ["simulations", "sim_1", "devices", "device_1", "metadata"]
+      payload = Jason.encode!(%{"location" => "room1", "status" => "online", "battery" => "80%"})
+      state = %{}
+
+      assert {:ok, ^state} = SubscriberHandler.handle_message(topic, payload, state)
+    end
+
+    test "handles metadata with atom keys" do
+      topic = ["simulations", "sim_2", "devices", "device_2", "metadata"]
+      payload = Jason.encode!(%{location: "room2", status: "offline"})
+      state = %{}
+
+      assert {:ok, ^state} = SubscriberHandler.handle_message(topic, payload, state)
+    end
+
+    test "handles invalid JSON in metadata message" do
+      topic = ["simulations", "sim_3", "devices", "device_3", "metadata"]
+      payload = "invalid json"
+      state = %{}
+
+      assert {:ok, ^state} = SubscriberHandler.handle_message(topic, payload, state)
+    end
+
+    test "handles empty metadata payload" do
+      topic = ["simulations", "sim_4", "devices", "device_4", "metadata"]
+      payload = Jason.encode!(%{})
+      state = %{}
+
+      assert {:ok, ^state} = SubscriberHandler.handle_message(topic, payload, state)
+    end
+  end
+
   describe "handle_message/3 - unknown topics" do
     test "handles unknown topic gracefully" do
       topic = ["unknown", "topic"]
